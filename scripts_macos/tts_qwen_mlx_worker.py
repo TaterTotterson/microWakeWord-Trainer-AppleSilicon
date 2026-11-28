@@ -111,7 +111,13 @@ def generate(
                 ref_audio=ref_audio,
                 ref_text=ref_text,
                 lang_code=language_name,
-                max_tokens=512,
+                # Reference audio conditions the voice; the limit applies to
+                # the newly generated wake phrase, not the reference length.
+                max_tokens=min(int(item.get("max_tokens", 48)) for item in batch),
+                temperature=0.8,
+                top_k=50,
+                top_p=0.9,
+                repetition_penalty=1.12,
             )
             for result in results:
                 item = batch[int(result.sequence_idx)]

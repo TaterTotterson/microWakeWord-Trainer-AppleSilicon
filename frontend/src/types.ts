@@ -23,6 +23,16 @@ export interface TrainingState extends JsonRecord {
   progress?: TrainingProgress | null;
 }
 
+export interface TrainingOverview extends JsonRecord {
+  run_id?: string;
+  safe_word?: string;
+  running?: boolean;
+  completed?: number;
+  remaining?: number;
+  stages: Array<{ stage: string; title: string; label: string; status: string }>;
+  speech?: { accepted: number; target: number | null; percent: number | null; complete: boolean } | null;
+}
+
 export interface TrainingProgress extends JsonRecord {
   stage?: string;
   label: string;
@@ -62,6 +72,7 @@ export interface TrainingSummary extends JsonRecord {
 }
 
 export interface SessionPayload extends JsonRecord {
+  child_voice_mix?: "balanced" | "off";
   safe_word?: string;
   raw_phrase?: string;
   language?: string;

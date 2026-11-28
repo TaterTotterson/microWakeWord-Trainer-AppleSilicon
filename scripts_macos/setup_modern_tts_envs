@@ -19,9 +19,9 @@ for argument in "$@"; do
 done
 
 case "${ENGINE}" in
-  omnivoice|qwen3|moss) ;;
+  pocket|qwen3) ;;
   *)
-    echo "Usage: setup_modern_tts_envs --engine=<omnivoice|qwen3|moss> [--data-dir=PATH]" >&2
+    echo "Usage: setup_modern_tts_envs --engine=<pocket|qwen3> [--data-dir=PATH]" >&2
     exit 2
     ;;
 esac
@@ -51,14 +51,13 @@ VENV="${TTS_ROOT}/${ENGINE}"
 MARKER="${VENV}/.stack-version"
 STACK_VERSION="modern-tts-apple-v1"
 MLX_AUDIO_COMMIT="223afd602c6d583455bdb9f181b91fc090f4aff9"
-OMNIVOICE_COMMIT="28bc0889d92110491d726a9c79f26a895db5a074"
 mkdir -p "${TTS_ROOT}" "${DATA_DIR}/.cache/huggingface"
 
 case "${ENGINE}" in
-  omnivoice)
-    STACK_ID="${STACK_VERSION}:omnivoice-${OMNIVOICE_COMMIT}:torch-2.8.0"
+  pocket)
+    STACK_ID="${STACK_VERSION}:pocket-tts-4.0.1:torch-2.9.1:cpu"
     ;;
-  qwen3|moss)
+  qwen3)
     STACK_ID="${STACK_VERSION}:${ENGINE}:mlx-audio-${MLX_AUDIO_COMMIT}"
     ;;
 esac
@@ -67,13 +66,14 @@ environment_ready() {
   [[ -x "${VENV}/bin/python" ]] || return 1
   [[ -f "${MARKER}" ]] || return 1
   [[ "$(<"${MARKER}")" == "${STACK_ID}" ]] || return 1
-  if [[ "${ENGINE}" == "omnivoice" ]]; then
+  if [[ "${ENGINE}" == "pocket" ]]; then
     "${VENV}/bin/python" - <<'PY' >/dev/null 2>&1
-import omnivoice
+from importlib.metadata import version
+import pocket_tts
+import soundfile
 import torch
-
-if torch.backends.mps.is_available():
-    torch.zeros(1, device="mps")
+assert version("pocket-tts") == "4.0.1"
+assert torch.__version__.split("+")[0] == "2.9.1"
 PY
   else
     "${VENV}/bin/python" - <<'PY' >/dev/null 2>&1
@@ -98,12 +98,9 @@ fi
 PY="${VENV}/bin/python"
 "${PY}" -m pip install -U pip setuptools wheel
 
-if [[ "${ENGINE}" == "omnivoice" ]]; then
-  echo "→ Installing OmniVoice with the official Apple MPS-compatible torch stack"
-  "${PY}" -m pip install "torch==2.8.0" "torchaudio==2.8.0"
-  "${PY}" -m pip install \
-    "git+https://github.com/k2-fsa/OmniVoice.git@${OMNIVOICE_COMMIT}" \
-    "huggingface_hub[hf_xet]"
+if [[ "${ENGINE}" == "pocket" ]]; then
+  echo "→ Installing Pocket TTS voice cloning for CPU"
+  "${PY}" -m pip install "torch==2.9.1" "pocket-tts==4.0.1" soundfile
 else
   echo "→ Installing MLX-Audio for ${ENGINE}"
   "${PY}" -m pip install \
@@ -118,11 +115,8 @@ if ! environment_ready; then
   exit 1
 fi
 
-if [[ "${ENGINE}" == "omnivoice" ]]; then
-  "${PY}" - <<'PY'
-import torch
-print("✅ OmniVoice ready; MPS available:", torch.backends.mps.is_available())
-PY
+if [[ "${ENGINE}" == "pocket" ]]; then
+  echo "✅ Pocket TTS ready on CPU (2 threads by default)"
 else
   echo "✅ ${ENGINE} ready on Apple MLX"
 fi

@@ -14,6 +14,10 @@ models on your Apple Silicon Mac, with a per-word **wake-boundary model**
 for compatible satellites. Use the guided UI to add recordings, train, compare
 versions, and copy the JSON links for your devices.
 
+## Release 48
+
+Age-balanced English child/teen/adult voices, Qwen and Pocket cloning, bounded false-wake refinement, corrected calibration state, and a cleaner pipeline overview. See [what changed](WHATS_NEW.md) for all updates and fixes.
+
 ## Use your models with Tater or Home Assistant
 
 Choose the satellite firmware for your hardware, then manage its wake words in

@@ -40,6 +40,9 @@ wham_16k/
 chime/
 chime_16k/
 negative_datasets/
+child-voices/
+mined_hard_negatives/
+mined_hard_negatives.building/
 training_parameters.yaml
 fma_corrupted_files.log
 

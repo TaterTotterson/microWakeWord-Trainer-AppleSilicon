@@ -10,6 +10,9 @@ from microwakeword.audio.spectrograms import SpectrogramGeneration
 from pathlib import Path
 from training_progress import tracked_generator
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from voice_mix import apply_speaker_splits
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(line_buffering=True, write_through=True)
 if hasattr(sys.stderr, "reconfigure"):
@@ -44,6 +47,8 @@ clips_tts = Clips(
     random_split_seed=10,
     split_count=0.1,
 )
+if apply_speaker_splits(clips_tts, Path("generated_samples")):
+    print("✅ Generated voices use speaker-disjoint training, validation, and test sets")
 
 # Process personal recordings if available (optional)
 clips_personal = None
@@ -89,6 +94,7 @@ if generated_negative_dir.exists() and any(generated_negative_dir.glob("*.wav"))
         random_split_seed=10,
         split_count=0.1,
     )
+    apply_speaker_splits(clips_generated_negative, generated_negative_dir)
     print("✅ Found generated near-miss samples, will create a separate hard-negative feature set")
 else:
     print("ℹ️ No generated near-miss samples selected")
@@ -108,6 +114,7 @@ if boundary_negative_dir.exists() and any(boundary_negative_dir.glob("*.wav")):
         random_split_seed=10,
         split_count=0.1,
     )
+    apply_speaker_splits(clips_boundary_negative, boundary_negative_dir)
     print("✅ Found wake+speech endpoint hard negatives")
 else:
     raise SystemExit("❌ Missing boundary_negative_samples; endpoint model cannot be trained")
@@ -131,6 +138,13 @@ augmenter = Augmentation(
     min_jitter_s=0.2,
     max_jitter_s=0.3,
 )
+if (Path("generated_samples") / ".sample_metadata.jsonl").is_file():
+    # Generation already adds slight pitch/timing changes. Avoid stacking the
+    # upstream +/-3-semitone shift on top of a child's reference voice.
+    for transform in augmenter.augment.transforms:
+        if type(transform).__name__ == "PitchShift":
+            transform.min_semitones = -1.0
+            transform.max_semitones = 1.0
 
 out_root = Path("generated_augmented_features")
 out_root.mkdir(exist_ok=True)

@@ -68,6 +68,9 @@ rsync -a --delete \
   --exclude='piper-sample-generator/' \
   --exclude='tts-envs/' \
   --exclude='voice-bank/' \
+  --exclude='child-voices/' \
+  --exclude='mined_hard_negatives/' \
+  --exclude='mined_hard_negatives.building/' \
   --exclude='mit_rirs/' \
   --exclude='negative_datasets/' \
   --exclude='shared_feature_banks/' \

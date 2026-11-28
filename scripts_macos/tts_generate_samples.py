@@ -32,8 +32,10 @@ if str(ROOT_DIR) not in sys.path:
 from tts_config import (  # noqa: E402
     DEFAULT_ENGLISH_ACCENT,
     DEFAULT_TTS_MODE,
+    ACTIVE_TTS_POLICY,
     ENGLISH_ACCENTS,
     ENGINE_MOSS,
+    ENGINE_POCKET,
     ENGINE_OMNIVOICE,
     ENGINE_PIPER,
     ENGINE_QWEN3,
@@ -45,9 +47,17 @@ from tts_config import (  # noqa: E402
     normalize_english_accent,
     normalize_tts_mode,
 )
+from voice_mix import (  # noqa: E402
+    AGE_WEIGHTS,
+    child_voice_mix_enabled,
+    normalize_child_voice_mix,
+    read_sample_metadata,
+    weighted_counts,
+)
+from scripts_macos.tts_balanced import BalancedVoiceGeneration  # noqa: E402
 
 
-GENERATOR_VERSION = "modern-tts-apple-v17-four-provider-direct-corpus-safe-limits-english-accent-emphasis"
+GENERATOR_VERSION = "modern-tts-apple-v19-qwen-pocket-direct-corpus-safe-limits-child-reference-mix"
 VOICE_BANK_VERSION = "modern-tts-voice-bank-v1-native-random-qualified-single-utterance"
 COMPATIBLE_VOICE_BANK_VERSIONS = {
     VOICE_BANK_VERSION,
@@ -68,6 +78,7 @@ OMNIVOICE_REPLACEMENT_FACTOR = 2.0
 OMNIVOICE_POSITION_TEMPERATURE = 5.0
 OMNIVOICE_CLASS_TEMPERATURE = 0.0
 DIRECT_CANDIDATE_FACTORS = {
+    ENGINE_POCKET: 1.20,
     ENGINE_OMNIVOICE: 1.50,
     ENGINE_QWEN3: 1.08,
     ENGINE_MOSS: 1.25,
@@ -199,9 +210,18 @@ def qwen_descriptions(
     language_name: str,
     count: int,
     english_accent: str = DEFAULT_ENGLISH_ACCENT,
+    *,
+    age_group: str | None = None,
 ) -> list[str]:
     genders = ("female", "male")
     ages = ("child", "teenager", "young adult", "middle-aged adult", "elderly adult")
+    if age_group is not None:
+        ages = {
+            "young_child": ("child about four years old", "child about six years old", "child about seven years old"),
+            "older_child": ("child about eight years old", "child about ten years old", "child about twelve years old"),
+            "teen": ("teenager about thirteen years old", "teenager about fifteen years old", "teenager about seventeen years old"),
+            "adult": ("young adult", "middle-aged adult", "elderly adult"),
+        }[age_group]
     pitches = ("low pitch", "medium pitch", "high pitch")
     deliveries = (
         "calm neutral delivery",
@@ -214,6 +234,7 @@ def qwen_descriptions(
     paces = ("slow", "measured", "natural", "brisk", "quick")
     weights = ("light", "balanced", "compact", "full-bodied", "resonant")
     combinations = list(product(genders, ages, pitches, deliveries, textures, paces, weights))
+    styles = list(product(pitches, deliveries, textures, paces, weights)) if age_group else []
     descriptions = []
     accent_cycle: tuple[str, ...] = ()
     if language_name == "English":
@@ -227,8 +248,19 @@ def qwen_descriptions(
     # (the first 375 combinations are all female).  A coprime stride retains a
     # deterministic, non-repeating order while balancing every trait early.
     for index in range(count):
-        combination_index = (index * VOICE_PROFILE_STRIDE) % len(combinations)
-        gender, age, pitch, delivery, texture, pace, weight = combinations[combination_index]
+        if age_group:
+            # Small pilot batches should already contain both genders and
+            # every requested age, rather than clustering the leading traits.
+            leading_count = len(genders) * len(ages)
+            leading = index % leading_count
+            gender = genders[leading % len(genders)]
+            age = ages[leading // len(genders)]
+            pitch, delivery, texture, pace, weight = styles[
+                ((index // leading_count) * VOICE_PROFILE_STRIDE + leading * 47) % len(styles)
+            ]
+        else:
+            combination_index = (index * VOICE_PROFILE_STRIDE) % len(combinations)
+            gender, age, pitch, delivery, texture, pace, weight = combinations[combination_index]
         language_style = f"native {language_name}"
         if accent_cycle:
             selected_accent = accent_cycle[index % len(accent_cycle)]
@@ -299,7 +331,14 @@ def valid_sample(path: Path) -> bool:
     return 0.12 <= duration <= 5.0 and rms >= 0.002 and clipped <= 0.08
 
 
-class Generator:
+class Generator(BalancedVoiceGeneration):
+    source_root = ROOT_DIR
+    omnivoice_model = OMNIVOICE_MODEL
+    ffmpeg_error_type = FFmpegRuntimeError
+    log_balanced = staticmethod(log)
+    write_balanced_jsonl = staticmethod(write_jsonl)
+    balanced_omni_sampling = staticmethod(omnivoice_stability_args)
+
     def __init__(self, args: argparse.Namespace):
         self.args = args
         self.english_accent = normalize_english_accent(
@@ -307,6 +346,10 @@ class Generator:
             args.language,
         )
         self.spoken_phrase = args.phrase.replace("_", " ").strip()
+        # Programmatic callers without the new argument retain their previous
+        # behavior. The Apple CLI/app defaults to balanced English generation.
+        self.child_voice_mix = normalize_child_voice_mix(getattr(args, "child_voice_mix", "off"))
+        self.balanced_enabled = child_voice_mix_enabled(self.child_voice_mix, args.language, args.tts_mode)
         self.data_dir = args.data_dir.resolve()
         self.output_dir = args.output_dir.resolve()
         try:
@@ -321,7 +364,10 @@ class Generator:
         self.tts_envs = self.data_dir / "tts-envs"
         self.hf_home = self.data_dir / ".cache" / "huggingface"
         self.work_root = self.output_dir.parent
-        self.build_dir = self.work_root / ".wake_word_samples.build"
+        self.build_dir = self.work_root / (
+            ".wake_word_samples.build" if self.output_dir.name == "generated_samples"
+            else f".{self.output_dir.name}.tts-build"
+        )
         self.raw_dir = self.build_dir / "raw"
         self.final_dir = self.build_dir / "final"
         self.voice_bank_dir = (
@@ -334,6 +380,8 @@ class Generator:
         self.stable_prompt_text = stable_prompt_text(self.spoken_phrase, args.language)
         self.omnivoice_language = language_for_engine(ENGINE_OMNIVOICE, args.language)
         self.env = dict(os.environ)
+        from tts_config import preserve_huggingface_login
+        preserve_huggingface_login(self.env)
         self.env["HF_HOME"] = str(self.hf_home)
         self.env["HUGGINGFACE_HUB_CACHE"] = str(self.hf_home / "hub")
         self.env["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
@@ -349,6 +397,10 @@ class Generator:
         for name in ("TMPDIR", "TMP", "TEMP"):
             self.omnivoice_env[name] = str(omnivoice_tmp_path)
         self.speed_by_path: dict[Path, float] = {}
+        self.pitch_by_path: dict[Path, float] = {}
+        self.metadata_by_path: dict[Path, dict] = {}
+        self.sample_metadata: dict[str, dict] = {}
+        self.prepared_balanced_paths: set[Path] = set()
         self.actual_counts: dict[str, int] = {}
         self.reference_qa_batch = 0
         self.accepted_hashes: set[str] = set()
@@ -357,6 +409,16 @@ class Generator:
         self.minimum_duration, self.target_duration, self.maximum_duration = duration_bounds(
             self.spoken_phrase, self.args.language
         )
+
+    def balanced_descriptions(self, group: str, count: int) -> list[str]:
+        return qwen_descriptions("English", count, self.english_accent, age_group=group)
+
+    def run_balanced_command(self, command, *, batch_flag=None, omni=False):
+        env = self.omnivoice_env if omni else self.env
+        if batch_flag:
+            run_with_batch_retry(command, batch_flag, env=env)
+        else:
+            run(command, env=env)
 
     def piper_models(self) -> list[Path]:
         configured = getattr(self.args, "piper_models", [])
@@ -388,8 +450,9 @@ class Generator:
 
     def signature(self) -> dict:
         engines = self.engines()
-        return {
+        signature = {
             "generator_version": GENERATOR_VERSION,
+            "provider_policy": ACTIVE_TTS_POLICY,
             "phrase": self.args.phrase,
             "language": self.args.language,
             "english_accent": self.english_accent,
@@ -399,14 +462,27 @@ class Generator:
             "voice_count": self.args.voice_count,
             "engines": engines,
             "models": {
-                "omnivoice": OMNIVOICE_MODEL,
+                "pocket": "pocket-tts==4.0.1:bundled-language-config:torch==2.9.1",
                 "qwen_design": QWEN_DESIGN_MODEL,
-                "moss": MOSS_MODEL,
+                "qwen_clone": QWEN_CLONE_MODEL,
                 "piper": [str(path) for path in self.piper_models()],
             },
             "corpus_strategy": "direct_unique_candidates_with_provider_safety_gates",
             "duration_seconds": [self.minimum_duration, self.maximum_duration],
         }
+        signature["child_voice_mix"] = self.child_voice_mix if self.balanced_enabled else "off"
+        if self.balanced_enabled:
+            signature["voice_mix_policy"] = self.balanced_policy()
+            signature["corpus_strategy"] = "age_balanced_reference_cloning_and_voice_design"
+        return signature
+
+    def pocket_command(self, python: Path, input_path: Path, destination: Path) -> list[str]:
+        return [
+            str(python), str(ROOT_DIR / "scripts_macos" / "tts_pocket_worker.py"),
+            "--input-jsonl", str(input_path), "--output-dir", str(destination),
+            "--language", self.args.language,
+            "--voice-cache-dir", str(self.data_dir / "voice-bank" / "pocket" / self.args.language),
+        ]
 
     def cache_hit(self) -> bool:
         manifest_path = self.output_dir / ".generation_manifest.json"
@@ -416,6 +492,17 @@ class Generator:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except Exception:
             return False
+        if self.balanced_enabled:
+            try:
+                rows = read_sample_metadata(self.output_dir)
+                if set(rows) != {path.name for path in self.output_dir.glob("*.wav")}:
+                    return False
+                if dict(Counter(row.get("age_group") for row in rows.values())) != {
+                    key: value for key, value in weighted_counts(self.args.samples, AGE_WEIGHTS).items() if value
+                }:
+                    return False
+            except (OSError, ValueError, KeyError, TypeError):
+                return False
         return (
             manifest.get("signature") == self.signature()
             and len(list(self.output_dir.glob("*.wav"))) == self.args.samples
@@ -596,6 +683,7 @@ class Generator:
             (
                 self.data_dir.parent.parent / "recorder-venv" / "bin" / "python",
                 self.data_dir / ".recorder-venv" / "bin" / "python",
+                Path(os.environ.get("WAKEWORD_TRAINER_SUPPORT_DIR", Path.home() / ".taterwakewordtrainer")) / "recorder-venv" / "bin" / "python",
             )
         )
         for candidate in candidates:
@@ -1164,9 +1252,9 @@ class Generator:
                         "instruct": descriptions[index],
                     }
                 )
-            elif engine == ENGINE_MOSS:
+            elif engine in {ENGINE_MOSS, ENGINE_POCKET}:
                 if index >= len(reference_paths):
-                    raise RuntimeError("MOSS direct corpus generation exhausted unique accepted references.")
+                    raise RuntimeError(f"{engine} corpus generation exhausted unique accepted references.")
                 # Earlier providers create at least three times MOSS's normal
                 # share.  Each MOSS sample therefore gets its own accepted
                 # carrier instead of cycling a 128-profile bank.
@@ -1193,11 +1281,11 @@ class Generator:
         destination = self.raw_dir / destination_name
         destination.mkdir(parents=True, exist_ok=True)
         requested = max(count, math.ceil(count * DIRECT_CANDIDATE_FACTORS[engine]))
-        if engine == ENGINE_MOSS:
+        if engine in {ENGINE_MOSS, ENGINE_POCKET}:
             requested = min(requested, len(reference_paths))
             if requested < count:
                 log(
-                    f"⚠️ MOSS has only {requested} unique accepted carrier(s) for "
+                    f"⚠️ {engine} has only {requested} unique accepted carrier(s) for "
                     f"{count} requested take(s); a direct provider will fill the remainder."
                 )
 
@@ -1265,6 +1353,8 @@ class Generator:
                 str(max(1, min(self.args.batch_size, 4))),
             ]
             run_with_batch_retry(command, "--batch-size", env=self.env)
+        elif engine == ENGINE_POCKET:
+            run(self.pocket_command(python, input_path, destination), env=self.env)
         elif engine == ENGINE_MOSS:
             run(
                 [
@@ -1289,6 +1379,8 @@ class Generator:
         entries: list[dict],
         paths: list[Path],
         prefix: str = "",
+        *,
+        semantic: bool = False,
     ) -> list[Path]:
         entries_by_id = {entry["id"]: entry for entry in entries}
         candidates = []
@@ -1308,8 +1400,7 @@ class Generator:
         qa_input = self.build_dir / f"{engine}_{label}.direct-qa.jsonl"
         qa_output = self.build_dir / f"{engine}_{label}.direct-qa.results.jsonl"
         write_jsonl(qa_input, candidates)
-        run(
-            [
+        command = [
                 str(self._reference_qa_python()),
                 str(ROOT_DIR / "scripts_macos" / "tts_reference_qa.py"),
                 "--input-jsonl",
@@ -1322,17 +1413,19 @@ class Generator:
                 self.args.language,
                 "--download-root",
                 str(self.data_dir / "auto_train_models"),
-                "--speech-only",
                 "--profile",
                 engine,
-            ],
-            env=self.env,
-        )
+            ]
+        if not semantic:
+            command.append("--speech-only")
+        run(command, env=self.env)
         results = [
             json.loads(line)
             for line in qa_output.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
+        if semantic and any(not result.get("semantic_checked") for result in results):
+            raise RuntimeError("Phrase verification is unavailable; refusing unchecked balanced samples")
         accepted_ids = {result["id"] for result in results if result.get("accepted")}
         rejected = Counter(result.get("reason", "unknown") for result in results if not result.get("accepted"))
         if rejected:
@@ -1342,6 +1435,14 @@ class Generator:
             )
         return [path for path in paths if path.stem in accepted_ids]
 
+    def normalization_filter(self, path: Path) -> str:
+        speed = self.speed_by_path.get(path.resolve(), 1.0)
+        pitch = self.pitch_by_path.get(path.resolve(), 0.0)
+        if pitch:
+            ratio = 2 ** (pitch / 12)
+            return f"aresample=16000,asetrate={16000 * ratio:.6f},aresample=16000,atempo={speed / ratio:.6f}"
+        return f"atempo={speed}"
+
     def normalize(self, paths: list[Path], start_index: int, limit: int) -> list[Path]:
         accepted = []
         self.final_dir.mkdir(parents=True, exist_ok=True)
@@ -1349,7 +1450,6 @@ class Generator:
             if len(accepted) >= limit:
                 break
             final_path = self.final_dir / f"{start_index + len(accepted)}.wav"
-            speed = self.speed_by_path.get(path.resolve(), 1.0)
             temp_path = final_path.with_suffix(".tmp.wav")
             command = [
                 self.args.ffmpeg,
@@ -1362,7 +1462,7 @@ class Generator:
                 str(path),
                 "-vn",
                 "-af",
-                f"atempo={speed}",
+                self.normalization_filter(path),
                 "-ac",
                 "1",
                 "-ar",
@@ -1372,12 +1472,18 @@ class Generator:
                 str(temp_path),
             ]
             try:
-                result = subprocess.run(
-                    command,
-                    capture_output=True,
-                    text=True,
-                    timeout=FFMPEG_CLIP_TIMEOUT_SECONDS,
-                )
+                if path.resolve() in self.prepared_balanced_paths:
+                    # Already normalized and checked by the balanced pipeline.
+                    # Preserve the exact PCM that passed QA, including tempo.
+                    shutil.copyfile(path, temp_path)
+                    result = subprocess.CompletedProcess(command, 0, "", "")
+                else:
+                    result = subprocess.run(
+                        command,
+                        capture_output=True,
+                        text=True,
+                        timeout=FFMPEG_CLIP_TIMEOUT_SECONDS,
+                    )
             except subprocess.TimeoutExpired:
                 temp_path.unlink(missing_ok=True)
                 self.normalization_rejections["ffmpeg_timeout"] += 1
@@ -1404,12 +1510,17 @@ class Generator:
                 temp_path.replace(final_path)
                 self.accepted_hashes.add(digest)
                 accepted.append(final_path)
+                if metadata := self.metadata_by_path.get(path.resolve()):
+                    self.sample_metadata[final_path.name] = {**metadata, "file": final_path.name}
             else:
                 temp_path.unlink(missing_ok=True)
                 self.normalization_rejections["invalid_or_duplicate"] += 1
         return accepted
 
     def generate(self) -> None:
+        if self.balanced_enabled:
+            self.generate_balanced()
+            return
         if self.cache_hit():
             log("✅ Reusing the matching direct-generated TTS corpus.")
             return
@@ -1435,11 +1546,10 @@ class Generator:
 
         accepted: list[Path] = []
         successful_engines: list[str] = []
-        # MOSS Nano is clone-only. Generate the truly direct providers first
-        # so MOSS can use a different already-accepted carrier for every take.
+        # Pocket clones accepted carriers from the direct providers.
         ordered_engines = [
             engine
-            for engine in (ENGINE_QWEN3, ENGINE_PIPER, ENGINE_OMNIVOICE, ENGINE_MOSS)
+            for engine in (ENGINE_QWEN3, ENGINE_PIPER, ENGINE_POCKET)
             if engine in plan
         ]
         for engine in ordered_engines:
@@ -1467,7 +1577,7 @@ class Generator:
         missing = self.args.samples - len(accepted)
         fallback_candidates = [
             engine
-            for engine in (ENGINE_QWEN3, ENGINE_PIPER, ENGINE_OMNIVOICE, ENGINE_MOSS)
+            for engine in (ENGINE_QWEN3, ENGINE_PIPER, ENGINE_POCKET)
             if engine in successful_engines
             or (engine == ENGINE_PIPER and engine in engines and self.piper_available())
         ]
@@ -1498,13 +1608,7 @@ class Generator:
                 log(f"⚠️ {engine} fallback failed: {error}")
             missing = self.args.samples - len(accepted)
 
-        # The normal refill rotation preserves provider diversity, but it can
-        # end on a low-yield MOSS batch with only a handful of clips missing.
-        # Keep the safety gates intact and finish with fresh candidates from
-        # the direct providers that already proved usable during this run.
-        recovery_candidates = [
-            engine for engine in fallback_candidates if engine != ENGINE_MOSS
-        ] or [engine for engine in fallback_candidates if engine == ENGINE_MOSS]
+        recovery_candidates = list(fallback_candidates)
         for attempt in range(FINAL_RECOVERY_ROUNDS):
             if missing <= 0 or not recovery_candidates:
                 break
@@ -1603,6 +1707,11 @@ def parser() -> argparse.ArgumentParser:
         default=os.environ.get("MWW_ENGLISH_ACCENT", DEFAULT_ENGLISH_ACCENT),
     )
     result.add_argument("--tts-mode", default=DEFAULT_TTS_MODE)
+    result.add_argument(
+        "--child-voice-mix", choices=("balanced", "off"),
+        default=os.environ.get("MWW_CHILD_VOICE_MIX", "balanced"),
+        help="English: 50%% child, 10%% teen, 40%% adult samples using JIBO/SpeechOcean and designed voices (first run downloads about 3 GB).",
+    )
     result.add_argument("--samples", type=int, default=50000)
     result.add_argument("--batch-size", type=int, default=8)
     result.add_argument(
@@ -1653,7 +1762,7 @@ def main() -> int:
             json.dumps(
                 {
                     "signature": generator.signature(),
-                    "plan": distribute_samples(args.samples, engines),
+                    "plan": generator.balanced_plan() if generator.balanced_enabled else distribute_samples(args.samples, engines),
                     "piper_available": generator.piper_available(),
                 },
                 indent=2,

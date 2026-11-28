@@ -30,6 +30,7 @@ LANGUAGE="${MWW_LANGUAGE:-en}"
 ENGLISH_ACCENT="${MWW_ENGLISH_ACCENT:-mixed}"
 TTS_MODE="${MWW_TTS_MODE:-hybrid}"
 TTS_VOICE_COUNT="${MWW_TTS_VOICE_COUNT:-128}"
+CHILD_VOICE_MIX="${MWW_CHILD_VOICE_MIX:-balanced}"
 ARTIFACT_SLUG="${MWW_ARTIFACT_SLUG:-}"
 BOUNDARY_ONLY="${MWW_BOUNDARY_ONLY:-0}"
 
@@ -42,6 +43,7 @@ while [[ $# -gt 0 ]]; do
     --english-accent) ENGLISH_ACCENT="${2:-}"; shift 2 ;;
     --tts-mode) TTS_MODE="${2:-}"; shift 2 ;;
     --tts-voice-count) TTS_VOICE_COUNT="${2:-}"; shift 2 ;;
+    --child-voice-mix) CHILD_VOICE_MIX="${2:-}"; shift 2 ;;
     --boundary-only) BOUNDARY_ONLY=1; shift ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
@@ -82,7 +84,13 @@ if [[ ! "$TTS_VOICE_COUNT" =~ ^[1-9][0-9]*$ ]]; then
   exit 1
 fi
 export MWW_TTS_MODE="$TTS_MODE" MWW_TTS_VOICE_COUNT="$TTS_VOICE_COUNT"
-echo "🗣️  TTS mode: $TTS_MODE (direct final-sample generation; no reusable voice bank)"
+case "$CHILD_VOICE_MIX" in balanced|off) ;; *) echo "❌ --child-voice-mix must be balanced or off."; exit 2 ;; esac
+export MWW_CHILD_VOICE_MIX="$CHILD_VOICE_MIX"
+if [[ "$CHILD_VOICE_MIX" == "balanced" && "$LANGUAGE" == "en" && "$TTS_MODE" != "piper" ]]; then
+  echo "🗣️  TTS mode: $TTS_MODE (50% children, 10% teenagers, 40% adults; shared reference voices)"
+else
+  echo "🗣️  TTS mode: $TTS_MODE (direct final-sample generation)"
+fi
 if [[ "$BOUNDARY_ONLY" == "1" ]]; then
   echo "🧭 Boundary-only mode: detector models will be preserved."
   boundary_artifact_source="${ARTIFACT_SLUG:-${TARGET_WORD}}"
@@ -263,25 +271,6 @@ ensure_reference_qa_environment() {
   echo "✅ Standalone CLI reference QA environment ready: $qa_venv"
 }
 
-configure_cli_omnivoice_tmpdir() {
-  local fallback_temp socket_probe
-  if [[ "$CLI_MANAGES_REFERENCE_QA" != "1" ]]; then
-    return 0
-  fi
-  fallback_temp="/tmp/tw-omni-$(id -u)"
-  if [[ -z "${MWW_OMNIVOICE_TMPDIR:-}" ]]; then
-    export MWW_OMNIVOICE_TMPDIR="$fallback_temp"
-  else
-    socket_probe="${MWW_OMNIVOICE_TMPDIR%/}/pymp-12345678/listener-1234567890abcdef"
-    if (( ${#socket_probe} >= 104 )); then
-      echo "⚠️ OmniVoice socket temp path is too long; using $fallback_temp"
-      export MWW_OMNIVOICE_TMPDIR="$fallback_temp"
-    fi
-  fi
-  mkdir -p "$MWW_OMNIVOICE_TMPDIR"
-  chmod 700 "$MWW_OMNIVOICE_TMPDIR" 2>/dev/null || true
-  echo "✅ OmniVoice CLI socket temp: $MWW_OMNIVOICE_TMPDIR"
-}
 
 TF_VERSION="${TF_VERSION:-2.16.2}"
 TF_METAL_VERSION="${TF_METAL_VERSION:-1.2.0}"
@@ -574,6 +563,9 @@ compute_sample_cache_key() {
     printf 'english_accent=%s\n' "$ENGLISH_ACCENT"
     printf 'tts_mode=%s\n' "$TTS_MODE"
     printf 'voice_count=%s\n' "$TTS_VOICE_COUNT"
+    printf 'child_voice_mix=%s\n' "$CHILD_VOICE_MIX"
+    printf 'child_voice_mix_version=child-reference-mix-v2-pocket\n'
+    printf 'tts_provider_policy=qwen-pocket-v1\n'
     for model_path in "${PIPER_MODELS[@]}"; do
       if [[ -e "$model_path" ]]; then
         stat -f 'model=%N:%m:%z' "$model_path"
@@ -595,7 +587,8 @@ generation_manifest_matches_requested_corpus() {
     --tts-mode "$TTS_MODE" \
     --samples "$MAX_TTS_SAMPLES" \
     --batch-size "$BATCH_SIZE" \
-    --voice-count "$TTS_VOICE_COUNT"
+    --voice-count "$TTS_VOICE_COUNT" \
+    --child-voice-mix "$CHILD_VOICE_MIX"
 }
 
 compute_personal_cache_key() {
@@ -652,6 +645,7 @@ compute_feature_cache_key() {
     printf 'generated_negative_key=%s\n' "$generated_negative_key"
     printf 'boundary_negative_key=%s\n' "$boundary_negative_key"
     stat -f 'feature_script=%N:%m:%z' "$SOURCE_DIR/scripts_macos/make_features.py"
+    stat -f 'speaker_split_script=%N:%m:%z' "$SOURCE_DIR/voice_mix.py"
     for dataset_dir in mit_rirs audioset_16k fma_16k chime_16k; do
       printf '%s=%s\n' "$dataset_dir" "$(count_matching_files "$dataset_dir" '*.wav')"
     done
@@ -682,7 +676,7 @@ count_existing=$(count_matching_files "generated_samples" "*.wav")
 cached_sample_key="$(read_cache_key "$SAMPLE_CACHE_KEY_FILE")"
 cached_sample_stamp="$(read_cache_key "$SAMPLE_CACHE_STAMP_FILE")"
 if [[ "${count_existing:-0}" -eq "$MAX_TTS_SAMPLES" ]]; then
-  if [[ -n "$cached_sample_key" && -n "$cached_sample_stamp" && "$cached_sample_key" == "$SAMPLE_CACHE_KEY" ]]; then
+  if [[ -n "$cached_sample_key" && -n "$cached_sample_stamp" && "$cached_sample_key" == "$SAMPLE_CACHE_KEY" ]] && generation_manifest_matches_requested_corpus "generated_samples/.generation_manifest.json"; then
     sample_cache_hit=true
     echo "✅ Reusing generated samples for the same wake word and voice setup."
   elif generation_manifest_matches_requested_corpus "generated_samples/.generation_manifest.json"; then
@@ -706,7 +700,8 @@ fi
 if [[ "$sample_cache_hit" != "true" ]]; then
   if [[ "${count_existing:-0}" -gt 0 || -n "$cached_sample_key" || -n "$cached_sample_stamp" ]]; then
     echo "♻️ Generated sample cache changed or is incomplete; rebuilding generated samples."
-    rm -rf generated_samples
+    # The generator publishes a replacement only after all age quotas pass QA.
+    # Keep the previous WAV corpus until that replacement is ready.
     mkdir -p generated_samples
   fi
 else
@@ -717,7 +712,6 @@ if [[ "$sample_cache_hit" != "true" ]]; then
   # Do this before launching any expensive TTS engine. A missing QA runtime
   # must fail immediately rather than after hours of successful synthesis.
   ensure_reference_qa_environment
-  configure_cli_omnivoice_tmpdir
   echo "🎤 Generating ${MAX_TTS_SAMPLES} samples for '${TARGET_WORD}' with ${TTS_MODE} TTS…"
   generator_cmd=(
     "$PY"
@@ -729,6 +723,7 @@ if [[ "$sample_cache_hit" != "true" ]]; then
     "--samples" "$MAX_TTS_SAMPLES"
     "--batch-size" "$BATCH_SIZE"
     "--voice-count" "$TTS_VOICE_COUNT"
+    "--child-voice-mix" "$CHILD_VOICE_MIX"
     "--data-dir" "$WORK_DIR"
     "--output-dir" "generated_samples"
     "--ffmpeg" "$FFMPEG_BIN"
@@ -778,6 +773,7 @@ generated_negative_cmd=(
   "--tts-mode" "$TTS_MODE"
   "--batch-size" "$BATCH_SIZE"
   "--voice-count" "$TTS_VOICE_COUNT"
+  "--child-voice-mix" "$CHILD_VOICE_MIX"
   "--ffmpeg" "$FFMPEG_BIN"
 )
 for model_path in "${PIPER_MODELS[@]}"; do
@@ -881,6 +877,21 @@ echo "⬇️ Fetching negative datasets…"
 echo "📝 Writing training config…"
 "$PY" "$SOURCE_DIR/scripts_macos/write_training_yaml.py"
 
+# Mined negatives have their own cache; positive TTS/features stay reusable.
+mining_args=(
+  "--cache-dir" "$WORK_DIR/mined_hard_negatives"
+  "--phrase" "$TARGET_WORD" "--language" "$LANGUAGE"
+  "--positive-dir" "$WORK_DIR/generated_samples"
+  "--download-root" "$WORK_DIR/auto_train_models"
+  "--source-dir" "$WORK_DIR/audioset_16k"
+  "--source-dir" "$WORK_DIR/fma_16k"
+  "--source-dir" "$WORK_DIR/chime_16k"
+)
+if [[ "$BOUNDARY_ONLY" != "1" ]]; then
+  "$PY" "$SOURCE_DIR/mww_hard_negatives.py" prepare "${mining_args[@]}" \
+    --training-config "$WORK_DIR/training_parameters.yaml"
+fi
+
 # ── (I) train + export (Metal TF) ────────────────────────────────────────────
 if [[ "$BOUNDARY_ONLY" != "1" ]]; then
   echo "🏋️ Starting model training and TFLite export (this is the longest stage)…"
@@ -903,6 +914,10 @@ if [[ "$BOUNDARY_ONLY" != "1" ]]; then
     --first_conv_filters 64 \
     --first_conv_kernel_size 5 \
     --stride 2
+  echo "🔎 Checking a bounded hard-negative refinement pass…"
+  "$PY" "$SOURCE_DIR/mww_hard_negatives.py" refine "${mining_args[@]}" \
+    --training-config "$WORK_DIR/trained_models/wakeword/training_config.yaml" \
+    --model "$WORK_DIR/trained_models/wakeword/tflite_stream_state_internal_quant/stream_state_internal_quant.tflite"
 fi
 
 BOUNDARY_CONFIG="boundary_training_parameters.yaml"
@@ -967,6 +982,7 @@ if [[ "$BOUNDARY_ONLY" != "1" ]]; then
     --training-config "trained_models/wakeword/training_config.yaml" \
     --model "trained_models/wakeword/tflite_stream_state_internal_quant/stream_state_internal_quant.tflite" \
     --output "$CALIBRATION_JSON" \
+    --include-near-misses --reuse-matching \
     --target-faph "${MWW_CALIBRATION_TARGET_FAPH:-0.25}" \
     --recall-margin "${MWW_CALIBRATION_RECALL_MARGIN:-0.005}" \
     --window-sizes "${MWW_CALIBRATION_WINDOW_SIZES:-5,6,7}" \

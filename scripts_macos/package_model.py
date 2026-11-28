@@ -214,6 +214,8 @@ def package_model(
             "ambient_dataset": evaluation.get("ambient_dataset"),
             "positive_tracks": evaluation.get("positive_tracks"),
             "ambient_tracks": evaluation.get("ambient_tracks"),
+            "near_miss_false_accept_rate": selected_metrics.get("near_miss_false_accept_rate"),
+            "near_miss_tracks": evaluation.get("near_miss_tracks", 0),
             "generated_at": calibration.get("generated_at"),
         },
     }

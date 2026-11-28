@@ -91,6 +91,7 @@ class MacOSLauncherRuntimeTests(unittest.TestCase):
     def test_app_updates_preserve_modern_tts_caches(self):
         self.assertIn('"tts-envs/"', self.launcher)
         self.assertIn('"voice-bank/"', self.launcher)
+        self.assertIn('"child-voices/"', self.launcher)
 
     def test_app_updates_preserve_nanowakeword_cache_and_training_data(self):
         self.assertIn('"nanowakeword/"', self.launcher)

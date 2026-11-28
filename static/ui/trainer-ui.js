@@ -3428,7 +3428,7 @@ var Ss = () => ({
 	languages: [{
 		code: "en",
 		label: "English (en)",
-		engines: ["omnivoice"]
+		engines: ["qwen3", "pocket"]
 	}],
 	englishAccents: [
 		{
@@ -3476,6 +3476,7 @@ var Ss = () => ({
 	samples: Cs(),
 	captured: ws(),
 	training: Ss(),
+	trainingOverview: null,
 	auto: {},
 	autoForm: Es(),
 	wakeWords: [],
@@ -3501,10 +3502,9 @@ var Ss = () => ({
 		serial: 0
 	}
 }), Ds = !!(window.__wakeWordTrainerMac?.dataFolderPicker && window.webkit?.messageHandlers?.wakeWordTrainerStorage), Os = null, ks = Es(), As = /* @__PURE__ */ new Map(), js = /* @__PURE__ */ new Map(), Ms = 0, Ns = q(() => Number(J.samples.personal_count ?? J.session.takes_received ?? 0)), Ps = q(() => Number(J.samples.negative_count ?? J.captured.negative_count ?? 0)), Fs = q(() => J.languages.find((e) => e.code === J.language) || J.languages[0]), Is = q(() => {
-	let e = Fs.value?.engines?.length ? Fs.value.engines : ["omnivoice"], t = J.ttsMode === "piper" ? e.filter((e) => e === "piper") : J.ttsMode === "hybrid" ? e : e.filter((e) => e !== "piper"), n = {
-		omnivoice: "OmniVoice",
+	let e = Fs.value?.engines?.length ? Fs.value.engines : ["qwen3", "pocket"], t = J.ttsMode === "piper" ? e.filter((e) => e === "piper") : J.ttsMode === "hybrid" ? e : e.filter((e) => e !== "piper"), n = {
 		qwen3: "Qwen3",
-		moss: "MOSS",
+		pocket: "Pocket TTS",
 		piper: "Piper"
 	}, r = J.ttsMode === "piper" ? "Legacy" : Vs(Fs.value?.quality || "experimental");
 	return `${t.map((e) => n[e] || e).join(" + ") || "Unavailable"} · ${r}`;
@@ -3894,7 +3894,7 @@ function hc() {
 }
 async function gc(e) {
 	if (!e.file_count) return;
-	let t = `${kc(e.size_bytes)} · ${Number(e.file_count).toLocaleString()} file${e.file_count === 1 ? "" : "s"}`, n = e.rebuild_note ? `\n\n${e.rebuild_note}` : "";
+	let t = `${Nc(e.size_bytes)} · ${Number(e.file_count).toLocaleString()} file${e.file_count === 1 ? "" : "s"}`, n = e.rebuild_note ? `\n\n${e.rebuild_note}` : "";
 	if (window.confirm(`Permanently delete ${e.label} (${t})?${n}\n\nThis cannot be undone.`)) {
 		X("data-delete", !0);
 		try {
@@ -3907,7 +3907,7 @@ async function gc(e) {
 				Ys(!0),
 				Xs(!0),
 				uc(!0)
-			]), Z(`${e.label} deleted. ${kc(e.size_bytes)} released.`);
+			]), Z(`${e.label} deleted. ${Nc(e.size_bytes)} released.`);
 		} catch (t) {
 			Q(t, `${e.label} could not be deleted.`);
 		} finally {
@@ -4047,21 +4047,43 @@ function Sc(e) {
 		"nww-revalidate"
 	].some(Y)) return;
 	let t = J.training.running;
-	!t && e.running && (J.trainingStages = [], J.trainingTargets = []), Hs({
+	!t && e.running && (J.trainingStages = [], J.trainingTargets = [], J.trainingOverview = null, Ec = -Infinity), Hs({
 		...Ss(),
 		...e
-	}), t && !e.running && (Os?.refresh(), e.exit_code !== null && Z(e.exit_code === 0 ? "Training finished successfully." : `Training ended with exit ${e.exit_code}.`, e.exit_code === 0 ? "success" : "error"));
+	}), t && !e.running && (Ec = -Infinity, Os?.refresh(), e.exit_code !== null && Z(e.exit_code === 0 ? "Training finished successfully." : `Training ended with exit ${e.exit_code}.`, e.exit_code === 0 ? "success" : "error"));
 }
 async function Cc(e) {
 	if (Y()) return;
 	let t = [];
-	e.status && t.push(vs("/api/train_status").then((e) => Sc(e.training || Ss()))), e.panels && (t.push(Ws(!1), Ys(!0), Xs(!0), ac(!1), uc(!0), dc(!0, !0)), J.activeView === "data" && Date.now() - Ms >= 3e4 && (Ms = Date.now(), mc(!0).catch(() => void 0))), await Promise.allSettled(t);
+	e.status && t.push(vs("/api/train_status").then((e) => Sc(e.training || Ss()))), e.panels && (t.push(kc()), t.push(Ws(!1), Ys(!0), Xs(!0), ac(!1), uc(!0), dc(!0, !0)), J.activeView === "data" && Date.now() - Ms >= 3e4 && (Ms = Date.now(), mc(!0).catch(() => void 0))), await Promise.allSettled(t);
 }
 function wc() {
 	Os?.refresh();
 }
-var Tc = 0;
-async function Ec() {
+var Tc = 0, Ec = -Infinity, Dc = !1, Oc = null;
+function kc() {
+	if (Oc) return Oc;
+	if (Date.now() - Ec < 15e3) return Promise.resolve();
+	Ec = Date.now();
+	let e = Tc;
+	return Oc = (async () => {
+		try {
+			let t;
+			try {
+				t = await vs(Dc ? "/static/training-overview.json" : "/api/training_overview");
+			} catch (e) {
+				if (Dc || !/Not Found|404/i.test(String(e))) throw e;
+				Dc = !0, t = await vs("/static/training-overview.json");
+			}
+			let n = t.overview;
+			if (e !== Tc || !n || !Array.isArray(n.stages) || Dc && (!t.generated_at || Date.now() - Number(t.generated_at) > 45e3) || n.run_id && J.training.run_id && n.run_id !== J.training.run_id || n.safe_word && J.training.safe_word && n.safe_word !== J.training.safe_word || !!n.running !== J.training.running) return;
+			J.trainingOverview = n;
+		} catch {}
+	})().finally(() => {
+		Oc = null;
+	}), Oc;
+}
+async function Ac() {
 	let e = ++Tc;
 	X("bootstrap", !0);
 	try {
@@ -4072,7 +4094,7 @@ async function Ec() {
 			ac(!0),
 			uc(!0),
 			dc(!0)
-		]), Js(), J.training.running && (J.activeView = "training"), J.initialized = !0;
+		]), Js(), await kc(), J.training.running && (J.activeView = "training"), J.initialized = !0;
 	} finally {
 		X("bootstrap", !1), e === Tc && (Os?.stop(), Os = xs({
 			synchronize: Cc,
@@ -4083,15 +4105,15 @@ async function Ec() {
 		}), Os.start());
 	}
 }
-function Dc() {
-	Tc += 1, Os?.stop(), Os = null;
+function jc() {
+	Tc += 1, Os?.stop(), Os = null, Ec = -Infinity;
 }
-function Oc(e) {
+function Mc(e) {
 	if (!e) return "";
 	let t = new Date(String(e));
 	return Number.isNaN(t.getTime()) ? String(e) : t.toLocaleString();
 }
-function kc(e) {
+function Nc(e) {
 	let t = Math.max(0, Number(e) || 0);
 	if (t < 1024) return `${Math.round(t)} B`;
 	let n = [
@@ -4103,12 +4125,12 @@ function kc(e) {
 	for (let e = 1; e < n.length && r >= 1024; e += 1) r /= 1024, i = n[e];
 	return `${r >= 10 ? r.toFixed(1) : r.toFixed(2)} ${i}`;
 }
-function Ac(e) {
+function Pc(e) {
 	if (!e) return "16 kHz · mono · 16-bit WAV";
 	let t = Number(e.sample_rate || e.sample_rate_hz || 16e3), n = Number(e.channels || 1) === 1 ? "mono" : `${e.channels} channels`, r = Number(e.bits_per_sample || e.sample_width_bits || 16);
 	return `${Math.round(t / 1e3)} kHz · ${n} · ${r}-bit`;
 }
-function jc(e) {
+function Fc(e) {
 	if (e.blocked_by_vad) return {
 		label: "Blocked by VAD",
 		tone: "warning"
@@ -4128,23 +4150,23 @@ function jc(e) {
 		tone: "neutral"
 	};
 }
-function Mc(e, t) {
+function Ic(e, t) {
 	return e.audio_url || `/api/audio/${t}/${encodeURIComponent(e.saved_as)}`;
 }
 //#endregion
 //#region src/components/AudioTrimModal.vue?vue&type=script&setup=true&lang.ts
-var Nc = {
+var Lc = {
 	class: "modal trim-modal",
 	role: "dialog",
 	"aria-modal": "true",
 	"aria-label": "Trim audio"
-}, Pc = { class: "modal-head" }, Fc = {
+}, Rc = { class: "modal-head" }, zc = {
 	key: 0,
 	class: "empty-state"
-}, Ic = { class: "range-grid" }, Lc = ["max"], Rc = ["min", "max"], zc = { class: "row space" }, Bc = { class: "pill" }, Vc = {
+}, Bc = { class: "range-grid" }, Vc = ["max"], Hc = ["min", "max"], Uc = { class: "row space" }, Wc = { class: "pill" }, Gc = {
 	key: 0,
 	class: "pill success"
-}, Hc = { class: "row modal-actions" }, Uc = ["disabled"], Wc = /* @__PURE__ */ fr({
+}, Kc = { class: "row modal-actions" }, qc = ["disabled"], Jc = /* @__PURE__ */ fr({
 	__name: "AudioTrimModal",
 	setup(e) {
 		let t = /* @__PURE__ */ F(null), n = /* @__PURE__ */ F(null), r = /* @__PURE__ */ F(0), i = /* @__PURE__ */ F(0), a = /* @__PURE__ */ F(0), o = /* @__PURE__ */ F([]), s = /* @__PURE__ */ F(!1), c = /* @__PURE__ */ F(!1);
@@ -4255,26 +4277,26 @@ var Nc = {
 			key: 0,
 			class: "modal-backdrop",
 			onClick: ss(l, ["self"])
-		}, [U("section", Nc, [
-			U("header", Pc, [U("div", null, [n[2] ||= U("span", { class: "eyebrow" }, "Audio editor", -1), U("h2", null, "Trim " + k(I(J).trimItem.saved_as), 1)]), U("button", {
+		}, [U("section", Lc, [
+			U("header", Rc, [U("div", null, [n[2] ||= U("span", { class: "eyebrow" }, "Audio editor", -1), U("h2", null, "Trim " + k(I(J).trimItem.saved_as), 1)]), U("button", {
 				type: "button",
 				class: "button ghost",
 				onClick: l
 			}, "Close")]),
 			n[3] ||= U("p", { class: "muted" }, "Keep the spoken wake phrase and remove excess silence or noise. VAD markers appear in green.", -1),
-			s.value ? (V(), H("div", Fc, "Loading waveform…")) : (V(), H(B, { key: 1 }, [
+			s.value ? (V(), H("div", zc, "Loading waveform…")) : (V(), H(B, { key: 1 }, [
 				U("canvas", {
 					ref_key: "canvas",
 					ref: t,
 					class: "waveform"
 				}, null, 512),
-				U("div", Ic, [U("label", null, [U("span", null, "Start · " + k(i.value.toFixed(2)) + "s", 1), R(U("input", {
+				U("div", Bc, [U("label", null, [U("span", null, "Start · " + k(i.value.toFixed(2)) + "s", 1), R(U("input", {
 					"onUpdate:modelValue": n[0] ||= (e) => i.value = e,
 					type: "range",
 					min: "0",
 					max: Math.max(0, a.value - .01),
 					step: ".01"
-				}, null, 8, Lc), [[
+				}, null, 8, Vc), [[
 					Qo,
 					i.value,
 					void 0,
@@ -4285,14 +4307,14 @@ var Nc = {
 					min: Math.min(r.value, i.value + .01),
 					max: r.value,
 					step: ".01"
-				}, null, 8, Rc), [[
+				}, null, 8, Hc), [[
 					Qo,
 					a.value,
 					void 0,
 					{ number: !0 }
 				]])])]),
-				U("div", zc, [U("span", Bc, "Selection " + k(Math.max(0, a.value - i.value).toFixed(2)) + "s", 1), o.value.length ? (V(), H("span", Vc, k(o.value.length) + " speech segment" + k(o.value.length === 1 ? "" : "s"), 1)) : K("", !0)]),
-				U("div", Hc, [
+				U("div", Uc, [U("span", Wc, "Selection " + k(Math.max(0, a.value - i.value).toFixed(2)) + "s", 1), o.value.length ? (V(), H("span", Gc, k(o.value.length) + " speech segment" + k(o.value.length === 1 ? "" : "s"), 1)) : K("", !0)]),
+				U("div", Kc, [
 					U("button", {
 						type: "button",
 						onClick: f
@@ -4307,12 +4329,12 @@ var Nc = {
 						class: "button primary",
 						disabled: c.value,
 						onClick: m
-					}, k(c.value ? "Saving…" : "Save trim"), 9, Uc)
+					}, k(c.value ? "Saving…" : "Save trim"), 9, qc)
 				])
 			], 64))
 		])])) : K("", !0)]));
 	}
-}), Gc = {
+}), Yc = {
 	class: "ui-icon",
 	viewBox: "0 0 24 24",
 	width: "17",
@@ -4323,53 +4345,53 @@ var Nc = {
 	"stroke-linecap": "round",
 	"stroke-linejoin": "round",
 	"aria-hidden": "true"
-}, Kc = {
+}, Xc = {
 	key: 0,
 	d: "m3 10 9-7 9 7v10H3V10Zm6 10v-7h6v7"
-}, qc = {
+}, Zc = {
 	key: 1,
 	d: "M4 9v6m4-10v14m4-17v20m4-17v14m4-10v6"
-}, Jc = {
+}, Qc = {
 	key: 2,
 	d: "M12 5v14M5 12h14"
-}, Yc = {
+}, $c = {
 	key: 3,
 	d: "M20 12H4m7-7-7 7 7 7"
-}, Xc = {
+}, el = {
 	key: 4,
 	d: "M4 12h16m-7-7 7 7-7 7"
-}, Zc = {
+}, tl = {
 	key: 5,
 	d: "M20 7v5h-5M4 17v-5h5m-4-5a8 8 0 0 1 13-3l2 3M4 17l2 3a8 8 0 0 0 13-3"
-}, Qc = {
+}, nl = {
 	key: 6,
 	d: "M2 12h4l3-9 6 18 3-9h4"
-}, $c = {
+}, rl = {
 	key: 7,
 	d: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"
-}, el = {
+}, il = {
 	key: 8,
 	d: "M14 3h7v7m0-7-11 11M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"
-}, tl = {
+}, al = {
 	key: 9,
 	d: "M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
-}, nl = {
+}, ol = {
 	key: 12,
 	d: "m3 4-2 12v5h22v-5L21 4H3Zm-2 12h7l2 3h4l2-3h7"
-}, rl = {
+}, sl = {
 	key: 13,
 	d: "M3 3v6h6M3 9a9 9 0 1 1-1 7M12 7v5l4 2"
-}, il = {
+}, cl = {
 	key: 15,
 	d: "m10 13 4-4m-6 6-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m2 2 2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0"
-}, al = {
+}, ll = {
 	key: 16,
 	x: "4",
 	y: "4",
 	width: "16",
 	height: "16",
 	rx: "2"
-}, ol = {
+}, ul = {
 	key: 17,
 	cx: "12",
 	cy: "12",
@@ -4378,34 +4400,34 @@ var Nc = {
 	__name: "UiIcon",
 	props: { name: {} },
 	setup(e) {
-		return (t, n) => (V(), H("svg", Gc, [e.name === "home" ? (V(), H("path", Kc)) : e.name === "wave" ? (V(), H("path", qc)) : e.name === "plus" ? (V(), H("path", Jc)) : e.name === "back" ? (V(), H("path", Yc)) : e.name === "next" ? (V(), H("path", Xc)) : e.name === "refresh" ? (V(), H("path", Zc)) : e.name === "activity" ? (V(), H("path", Qc)) : e.name === "download" ? (V(), H("path", $c)) : e.name === "external" ? (V(), H("path", el)) : e.name === "folder" ? (V(), H("path", tl)) : e.name === "file" ? (V(), H(B, { key: 10 }, [n[0] ||= U("path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z" }, null, -1), n[1] ||= U("path", { d: "M14 2v6h6M8 13h8M8 17h5" }, null, -1)], 64)) : e.name === "copy" ? (V(), H(B, { key: 11 }, [n[2] ||= U("rect", {
+		return (t, n) => (V(), H("svg", Yc, [e.name === "home" ? (V(), H("path", Xc)) : e.name === "wave" ? (V(), H("path", Zc)) : e.name === "plus" ? (V(), H("path", Qc)) : e.name === "back" ? (V(), H("path", $c)) : e.name === "next" ? (V(), H("path", el)) : e.name === "refresh" ? (V(), H("path", tl)) : e.name === "activity" ? (V(), H("path", nl)) : e.name === "download" ? (V(), H("path", rl)) : e.name === "external" ? (V(), H("path", il)) : e.name === "folder" ? (V(), H("path", al)) : e.name === "file" ? (V(), H(B, { key: 10 }, [n[0] ||= U("path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z" }, null, -1), n[1] ||= U("path", { d: "M14 2v6h6M8 13h8M8 17h5" }, null, -1)], 64)) : e.name === "copy" ? (V(), H(B, { key: 11 }, [n[2] ||= U("rect", {
 			x: "8",
 			y: "8",
 			width: "13",
 			height: "13",
 			rx: "2"
-		}, null, -1), n[3] ||= U("path", { d: "M16 8V3H3v13h5" }, null, -1)], 64)) : e.name === "inbox" ? (V(), H("path", nl)) : e.name === "history" ? (V(), H("path", rl)) : e.name === "check" ? (V(), H(B, { key: 14 }, [n[4] ||= U("circle", {
+		}, null, -1), n[3] ||= U("path", { d: "M16 8V3H3v13h5" }, null, -1)], 64)) : e.name === "inbox" ? (V(), H("path", ol)) : e.name === "history" ? (V(), H("path", sl)) : e.name === "check" ? (V(), H(B, { key: 14 }, [n[4] ||= U("circle", {
 			cx: "12",
 			cy: "12",
 			r: "9"
-		}, null, -1), n[5] ||= U("path", { d: "m8 12 3 3 5-6" }, null, -1)], 64)) : e.name === "link" ? (V(), H("path", il)) : e.name === "stop" ? (V(), H("rect", al)) : (V(), H("circle", ol))]));
+		}, null, -1), n[5] ||= U("path", { d: "m8 12 3 3 5-6" }, null, -1)], 64)) : e.name === "link" ? (V(), H("path", cl)) : e.name === "stop" ? (V(), H("rect", ll)) : (V(), H("circle", ul))]));
 	}
-}), sl = { class: "welcome-workspace" }, cl = {
+}), dl = { class: "welcome-workspace" }, fl = {
 	key: 0,
 	class: "welcome-intro"
-}, ll = {
+}, pl = {
 	key: 1,
 	class: "workspace-heading"
-}, ul = ["disabled"], dl = {
+}, ml = ["disabled"], hl = {
 	key: 2,
 	class: "welcome-tasks"
-}, fl = { class: "welcome-task" }, pl = ["disabled"], ml = { class: "welcome-task" }, hl = { class: "workspace-section-title" }, gl = {
+}, gl = { class: "welcome-task" }, _l = ["disabled"], vl = { class: "welcome-task" }, yl = { class: "workspace-section-title" }, bl = {
 	key: 3,
 	class: "panel empty-state"
-}, _l = { class: "workspace-word-icon" }, vl = { class: "row" }, yl = { class: "workspace-word-actions" }, bl = ["onClick"], xl = { key: 0 }, Sl = {
+}, xl = { class: "workspace-word-icon" }, Sl = { class: "row" }, Cl = { class: "workspace-word-actions" }, wl = ["onClick"], Tl = { key: 0 }, El = {
 	key: 4,
 	class: "workspace-note"
-}, Cl = /* @__PURE__ */ fr({
+}, Dl = /* @__PURE__ */ fr({
 	__name: "TrainerWelcome",
 	props: { library: { type: Boolean } },
 	emits: ["create", "open"],
@@ -4417,8 +4439,8 @@ var Nc = {
 		function r(e) {
 			return (n(e)?.models.find((e) => e.id === "micro"))?.metrics.filter((e) => ["Recall", "False accepts"].includes(e.label)).map((e) => `${e.label} ${e.value}`).join(" · ") || "";
 		}
-		return (i, a) => (V(), H("div", sl, [
-			e.library ? (V(), H("header", ll, [a[5] ||= U("div", null, [
+		return (i, a) => (V(), H("div", dl, [
+			e.library ? (V(), H("header", pl, [a[5] ||= U("div", null, [
 				U("span", { class: "eyebrow" }, "Your library"),
 				U("h2", null, "Wake words"),
 				U("p", null, "Each phrase keeps its results, JSON links, recordings, and saved versions.")
@@ -4427,12 +4449,12 @@ var Nc = {
 				class: "primary",
 				disabled: I(J).training.running,
 				onClick: a[0] ||= (e) => i.$emit("create")
-			}, [W($, { name: "plus" }), a[4] ||= G("New wake word", -1)], 8, ul)])) : (V(), H("header", cl, [...a[3] ||= [
+			}, [W($, { name: "plus" }), a[4] ||= G("New wake word", -1)], 8, ml)])) : (V(), H("header", fl, [...a[3] ||= [
 				U("span", { class: "eyebrow" }, "Wake Word Trainer", -1),
 				U("h2", null, "What would you like to do?", -1),
 				U("p", null, "Train a new phrase, or find the right version of one you already use.", -1)
 			]])),
-			e.library ? K("", !0) : (V(), H("div", dl, [U("section", fl, [
+			e.library ? K("", !0) : (V(), H("div", hl, [U("section", gl, [
 				W($, { name: "plus" }),
 				a[7] ||= U("h3", null, "Train a new word", -1),
 				a[8] ||= U("p", null, "Choose a phrase, add recordings, and create your first trained version.", -1),
@@ -4441,8 +4463,8 @@ var Nc = {
 					class: "primary",
 					disabled: I(J).training.running,
 					onClick: a[1] ||= (e) => i.$emit("create")
-				}, [W($, { name: "next" }), a[6] ||= G("Create a wake word", -1)], 8, pl)
-			]), U("section", ml, [
+				}, [W($, { name: "next" }), a[6] ||= G("Create a wake word", -1)], 8, _l)
+			]), U("section", vl, [
 				W($, { name: "folder" }),
 				a[10] ||= U("h3", null, "Use an existing word", -1),
 				a[11] ||= U("p", null, "Review its results, choose a version, and get its bundle or ESPHome JSON.", -1),
@@ -4451,67 +4473,67 @@ var Nc = {
 					onClick: a[2] ||= (e) => I(J).activeView = "firmware"
 				}, [W($, { name: "next" }), a[9] ||= G("Browse wake words", -1)])
 			])])),
-			U("div", hl, [a[12] ||= U("h3", null, "Your wake words", -1), U("small", null, k(t.value.length) + " saved " + k(t.value.length === 1 ? "word" : "words"), 1)]),
-			t.value.length ? K("", !0) : (V(), H("div", gl, "Your first wake word will appear here with its recordings, models, and training history.")),
+			U("div", yl, [a[12] ||= U("h3", null, "Your wake words", -1), U("small", null, k(t.value.length) + " saved " + k(t.value.length === 1 ? "word" : "words"), 1)]),
+			t.value.length ? K("", !0) : (V(), H("div", bl, "Your first wake word will appear here with its recordings, models, and training history.")),
 			(V(!0), H(B, null, z(t.value, (e) => (V(), H("article", {
 				key: e.safe_word,
 				class: "workspace-word-row"
 			}, [
-				U("div", _l, [W($, { name: e.has_published_bundle ? "wave" : "file" }, null, 8, ["name"])]),
-				U("div", null, [U("div", vl, [U("h3", null, k(e.phrase), 1), U("span", { class: O(["pill", n(e)?.tone || ""]) }, k(n(e)?.overall || (e.has_published_bundle ? "Published · results unavailable" : "Draft")), 3)]), U("p", null, [G(k(e.run_count) + " saved " + k(e.run_count === 1 ? "run" : "runs") + " · " + k(e.personal_count || 0) + " recordings", 1), e.dataset_size_bytes == null ? K("", !0) : (V(), H(B, { key: 0 }, [G(" · " + k(I(kc)(e.dataset_size_bytes)) + " retained", 1)], 64))])]),
-				U("div", yl, [U("button", {
+				U("div", xl, [W($, { name: e.has_published_bundle ? "wave" : "file" }, null, 8, ["name"])]),
+				U("div", null, [U("div", Sl, [U("h3", null, k(e.phrase), 1), U("span", { class: O(["pill", n(e)?.tone || ""]) }, k(n(e)?.overall || (e.has_published_bundle ? "Published · results unavailable" : "Draft")), 3)]), U("p", null, [G(k(e.run_count) + " saved " + k(e.run_count === 1 ? "run" : "runs") + " · " + k(e.personal_count || 0) + " recordings", 1), e.dataset_size_bytes == null ? K("", !0) : (V(), H(B, { key: 0 }, [G(" · " + k(I(Nc)(e.dataset_size_bytes)) + " retained", 1)], 64))])]),
+				U("div", Cl, [U("button", {
 					type: "button",
 					onClick: (t) => i.$emit("open", e)
-				}, [W($, { name: "external" }), a[13] ||= G("Open word", -1)], 8, bl), r(e) ? (V(), H("small", xl, "MicroWakeWord · " + k(r(e)), 1)) : K("", !0)])
+				}, [W($, { name: "external" }), a[13] ||= G("Open word", -1)], 8, wl), r(e) ? (V(), H("small", Tl, "MicroWakeWord · " + k(r(e)), 1)) : K("", !0)])
 			]))), 128)),
-			I(J).training.running ? (V(), H("p", Sl, "A training run is in progress. You can open words and use their existing JSON links.")) : K("", !0)
+			I(J).training.running ? (V(), H("p", El, "A training run is in progress. You can open words and use their existing JSON links.")) : K("", !0)
 		]));
 	}
-}), wl = { class: "workspace-heading" }, Tl = { class: "row" }, El = {
+}), Ol = { class: "workspace-heading" }, kl = { class: "row" }, Al = {
 	key: 0,
 	class: "pill"
-}, Dl = ["disabled"], Ol = { class: "version-toolbar" }, kl = { class: "row" }, Al = {
+}, jl = ["disabled"], Ml = { class: "version-toolbar" }, Nl = { class: "row" }, Pl = {
 	key: 0,
 	class: "row"
-}, jl = {
+}, Fl = {
 	key: 0,
 	value: ""
-}, Ml = ["value"], Nl = { key: 1 }, Pl = { key: 0 }, Fl = { key: 1 }, Il = { class: "row" }, Ll = {
+}, Il = ["value"], Ll = { key: 1 }, Rl = { key: 0 }, zl = { key: 1 }, Bl = { class: "row" }, Vl = {
 	key: 0,
 	class: "pill success"
-}, Rl = ["disabled"], zl = {
+}, Hl = ["disabled"], Ul = {
 	class: "workspace-subnav",
 	role: "tablist",
 	"aria-label": "Wake word workspace"
-}, Bl = [
+}, Wl = [
 	"id",
 	"aria-selected",
 	"onClick"
-], Vl = ["aria-labelledby"], Hl = { class: "json-link-grid" }, Ul = { class: "row" }, Wl = ["onClick"], Gl = ["href"], Kl = {
+], Gl = ["aria-labelledby"], Kl = { class: "json-link-grid" }, ql = { class: "row" }, Jl = ["onClick"], Yl = ["href"], Xl = {
 	key: 1,
 	class: "workspace-note"
-}, ql = { class: "panel results-panel" }, Jl = { class: "workspace-section-title" }, Yl = { class: "result-metrics" }, Xl = { class: "row space" }, Zl = { class: "workspace-advanced" }, Ql = { class: "stack" }, $l = ["href"], eu = {
+}, Zl = { class: "panel results-panel" }, Ql = { class: "workspace-section-title" }, $l = { class: "result-metrics" }, eu = { class: "row space" }, tu = { class: "workspace-advanced" }, nu = { class: "stack" }, ru = ["href"], iu = {
 	key: 0,
 	class: "workspace-note"
-}, tu = {
+}, au = {
 	key: 1,
 	class: "workspace-note"
-}, nu = { class: "panel" }, ru = { class: "workspace-section-title" }, iu = { class: "pill" }, au = {
+}, ou = { class: "panel" }, su = { class: "workspace-section-title" }, cu = { class: "pill" }, lu = {
 	key: 0,
 	class: "empty-state"
-}, ou = {
+}, uu = {
 	key: 0,
 	class: "pill success"
-}, su = {
+}, du = {
 	key: 1,
 	class: "pill"
-}, cu = { key: 0 }, lu = { class: "row" }, uu = ["onClick"], du = ["disabled", "onClick"], fu = {
+}, fu = { key: 0 }, pu = { class: "row" }, mu = ["onClick"], hu = ["disabled", "onClick"], gu = {
 	key: 0,
 	class: "panel"
-}, pu = { class: "workspace-section-title" }, mu = { class: "comparison-grid" }, hu = { class: "row" }, gu = { class: "pill" }, _u = ["onClick"], vu = {
+}, _u = { class: "workspace-section-title" }, vu = { class: "comparison-grid" }, yu = { class: "row" }, bu = { class: "pill" }, xu = ["onClick"], Su = {
 	key: 2,
 	class: "panel"
-}, yu = { class: "workspace-section-title" }, bu = ["disabled"], xu = /* @__PURE__ */ fr({
+}, Cu = { class: "workspace-section-title" }, wu = ["disabled"], Tu = /* @__PURE__ */ fr({
 	__name: "WordWorkspace",
 	props: { word: {} },
 	emits: ["retrain", "recordings"],
@@ -4552,27 +4574,27 @@ var Nc = {
 				class: "workspace-back",
 				onClick: _[0] ||= (e) => I(J).activeView = "home"
 			}, [W($, { name: "back" }), _[7] ||= G("Back to start", -1)]),
-			U("header", wl, [U("div", null, [_[8] ||= U("span", { class: "eyebrow" }, "Saved wake word", -1), U("div", Tl, [U("h2", null, k(e.word.phrase), 1), e.word.language ? (V(), H("span", El, k(e.word.language), 1)) : K("", !0)])]), U("button", {
+			U("header", Ol, [U("div", null, [_[8] ||= U("span", { class: "eyebrow" }, "Saved wake word", -1), U("div", kl, [U("h2", null, k(e.word.phrase), 1), e.word.language ? (V(), H("span", Al, k(e.word.language), 1)) : K("", !0)])]), U("button", {
 				type: "button",
 				disabled: I(J).training.running || I(Y)("session"),
 				onClick: _[1] ||= (n) => t.$emit("retrain", e.word)
-			}, [W($, { name: "refresh" }), _[9] ||= G("Train a new version", -1)], 8, Dl)]),
-			U("div", Ol, [U("div", null, [U("div", kl, [a.value.length > 1 ? (V(), H("label", Al, [_[10] ||= G("Viewing version", -1), R(U("select", {
+			}, [W($, { name: "refresh" }), _[9] ||= G("Train a new version", -1)], 8, jl)]),
+			U("div", Ml, [U("div", null, [U("div", Nl, [a.value.length > 1 ? (V(), H("label", Pl, [_[10] ||= G("Viewing version", -1), R(U("select", {
 				"onUpdate:modelValue": _[2] ||= (e) => r.value = e,
 				"aria-label": "Viewing version"
-			}, [!o.value && !r.value ? (V(), H("option", jl, "Current publication")) : K("", !0), (V(!0), H(B, null, z(a.value, (e) => (V(), H("option", {
+			}, [!o.value && !r.value ? (V(), H("option", Fl, "Current publication")) : K("", !0), (V(!0), H(B, null, z(a.value, (e) => (V(), H("option", {
 				key: e.run_id,
 				value: e.run_id
-			}, k(m(e)) + k(e.is_current ? " · Current" : "") + k(e === a.value[0] ? " · Latest run" : ""), 9, Ml))), 128))], 512), [[ts, r.value]])])) : (V(), H("strong", Nl, k(m(s.value)), 1)), u.value ? (V(), H("span", {
+			}, k(m(e)) + k(e.is_current ? " · Current" : "") + k(e === a.value[0] ? " · Latest run" : ""), 9, Il))), 128))], 512), [[ts, r.value]])])) : (V(), H("strong", Ll, k(m(s.value)), 1)), u.value ? (V(), H("span", {
 				key: 2,
 				class: O(["pill", u.value.tone])
-			}, k(u.value.overall), 3)) : K("", !0)]), s.value ? (V(), H("small", Pl, "Trained " + k(I(Oc)(s.value.completed_at)) + " · " + k(s.value.run_kind === "boundary" ? "Boundary only" : "Model training"), 1)) : (V(), H("small", Fl, "Published JSON links · no matching saved quality report"))]), U("div", Il, [l.value ? (V(), H("span", Ll, "Current publication")) : (V(), H(B, { key: 1 }, [U("button", {
+			}, k(u.value.overall), 3)) : K("", !0)]), s.value ? (V(), H("small", Rl, "Trained " + k(I(Mc)(s.value.completed_at)) + " · " + k(s.value.run_kind === "boundary" ? "Boundary only" : "Model training"), 1)) : (V(), H("small", zl, "Published JSON links · no matching saved quality report"))]), U("div", Bl, [l.value ? (V(), H("span", Vl, "Current publication")) : (V(), H(B, { key: 1 }, [U("button", {
 				type: "button",
 				class: "primary",
 				disabled: !s.value?.restorable || I(J).training.running || I(Y)("version-publish"),
 				onClick: _[3] ||= (t) => s.value && I(pc)(e.word, s.value)
-			}, [W($, { name: "check" }), G(k(I(Y)("version-publish") ? "Publishing…" : `Use ${m(s.value)} as current`), 1)], 8, Rl), U("small", null, k(m(o.value)) + " is current", 1)], 64))])]),
-			U("div", zl, [(V(!0), H(B, null, z([
+			}, [W($, { name: "check" }), G(k(I(Y)("version-publish") ? "Publishing…" : `Use ${m(s.value)} as current`), 1)], 8, Hl), U("small", null, k(m(o.value)) + " is current", 1)], 64))])]),
+			U("div", Ul, [(V(!0), H(B, null, z([
 				{
 					id: "results",
 					label: "Results & JSON"
@@ -4593,14 +4615,14 @@ var Nc = {
 				"aria-controls": "word-panel",
 				"aria-selected": n.value === e.id,
 				onClick: (t) => n.value = e.id
-			}, k(e.label), 9, Bl))), 128))]),
+			}, k(e.label), 9, Wl))), 128))]),
 			U("section", {
 				id: "word-panel",
 				role: "tabpanel",
 				"aria-labelledby": `word-tab-${n.value}`,
 				class: "stack"
 			}, [n.value === "results" ? (V(), H(B, { key: 0 }, [
-				U("div", Hl, [(V(!0), H(B, null, z([{
+				U("div", Kl, [(V(!0), H(B, null, z([{
 					key: "bundle",
 					label: "Tater bundle JSON",
 					description: "Use in Tater or the Home Assistant bridge.",
@@ -4618,35 +4640,35 @@ var Nc = {
 					U("p", null, k(e.description), 1),
 					e.url ? (V(), H(B, { key: 0 }, [
 						U("code", null, k(e.url), 1),
-						U("div", Ul, [U("button", {
+						U("div", ql, [U("button", {
 							type: "button",
 							class: "primary",
 							onClick: (t) => I(_c)(e.url)
-						}, [W($, { name: "copy" }), G("Copy " + k(e.key === "bundle" ? "bundle JSON URL" : "ESPHome URL"), 1)], 8, Wl), U("a", {
+						}, [W($, { name: "copy" }), G("Copy " + k(e.key === "bundle" ? "bundle JSON URL" : "ESPHome URL"), 1)], 8, Jl), U("a", {
 							class: "button",
 							href: e.url,
 							target: "_blank",
 							rel: "noreferrer"
-						}, [W($, { name: "external" }), _[11] ||= G("View JSON", -1)], 8, Gl)]),
+						}, [W($, { name: "external" }), _[11] ||= G("View JSON", -1)], 8, Yl)]),
 						U("small", null, k(s.value ? `${m(s.value)} · version-specific link` : "Current published link"), 1)
-					], 64)) : (V(), H("p", Kl, k(e.key === "esphome" ? "No MicroWakeWord model was published in this version." : "No model was published by this run yet."), 1))
+					], 64)) : (V(), H("p", Xl, k(e.key === "esphome" ? "No MicroWakeWord model was published in this version." : "No model was published by this run yet."), 1))
 				]))), 128))]),
-				U("section", ql, [
-					U("header", Jl, [U("div", null, [U("h3", null, "Training results" + k(s.value ? ` · ${m(s.value)}` : ""), 1), U("p", null, k(u.value?.message || "Quality results are unavailable for this publication. No quality rating has been inferred."), 1)]), u.value ? (V(), H("span", {
+				U("section", Zl, [
+					U("header", Ql, [U("div", null, [U("h3", null, "Training results" + k(s.value ? ` · ${m(s.value)}` : ""), 1), U("p", null, k(u.value?.message || "Quality results are unavailable for this publication. No quality rating has been inferred."), 1)]), u.value ? (V(), H("span", {
 						key: 0,
 						class: O(["pill", u.value.tone])
 					}, k(u.value.overall), 3)) : K("", !0)]),
 					(V(!0), H(B, null, z(u.value?.models || [], (e) => (V(), H("article", {
 						key: e.id,
 						class: "result-model"
-					}, [U("header", null, [U("div", null, [U("h3", null, k(e.label), 1), U("p", null, k(e.message), 1)]), U("span", { class: O(["pill", e.tone]) }, k(e.rating), 3)]), U("dl", Yl, [(V(!0), H(B, null, z(e.metrics, (e) => (V(), H("div", { key: e.label }, [U("dt", null, k(e.label), 1), U("dd", null, k(e.value), 1)]))), 128))])]))), 128)),
+					}, [U("header", null, [U("div", null, [U("h3", null, k(e.label), 1), U("p", null, k(e.message), 1)]), U("span", { class: O(["pill", e.tone]) }, k(e.rating), 3)]), U("dl", $l, [(V(!0), H(B, null, z(e.metrics, (e) => (V(), H("div", { key: e.label }, [U("dt", null, k(e.label), 1), U("dd", null, k(e.value), 1)]))), 128))])]))), 128)),
 					_[12] ||= U("p", { class: "workspace-note" }, "Each detector reports its own validation metrics. Missing measurements stay unavailable.", -1)
 				]),
-				U("div", Xl, [U("small", null, k(a.value.length) + " saved runs · earlier results and JSON links are retained", 1), U("button", {
+				U("div", eu, [U("small", null, k(a.value.length) + " saved runs · earlier results and JSON links are retained", 1), U("button", {
 					type: "button",
 					onClick: _[4] ||= (e) => n.value = "versions"
 				}, [W($, { name: "history" }), _[13] ||= G("View version history", -1)])]),
-				U("details", Zl, [_[14] ||= U("summary", null, "Raw model files & technical details", -1), U("div", Ql, [
+				U("details", tu, [_[14] ||= U("summary", null, "Raw model files & technical details", -1), U("div", nu, [
 					(V(!0), H(B, null, z(g(), (e, t) => (V(), H("div", {
 						key: t,
 						class: "row space"
@@ -4654,34 +4676,34 @@ var Nc = {
 						href: e,
 						target: "_blank",
 						rel: "noreferrer"
-					}, k(String(t).endsWith(".json") ? "View artifact" : "Download model"), 9, $l)]))), 128)),
-					!s.value && c.value?.wake_boundary_available ? (V(), H("p", eu, "Wake boundary model · wake boundary · threshold " + k(c.value.wake_boundary_threshold), 1)) : K("", !0),
-					s.value && !s.value.restorable ? (V(), H("p", tu, "This run did not publish a usable model. Its recorded results remain in history.")) : K("", !0)
+					}, k(String(t).endsWith(".json") ? "View artifact" : "Download model"), 9, ru)]))), 128)),
+					!s.value && c.value?.wake_boundary_available ? (V(), H("p", iu, "Wake boundary model · wake boundary · threshold " + k(c.value.wake_boundary_threshold), 1)) : K("", !0),
+					s.value && !s.value.restorable ? (V(), H("p", au, "This run did not publish a usable model. Its recorded results remain in history.")) : K("", !0)
 				])])
-			], 64)) : n.value === "versions" ? (V(), H(B, { key: 1 }, [U("section", nu, [
-				U("header", ru, [_[15] ||= U("div", null, [U("h3", null, "Saved versions"), U("p", null, "Open any run for its exact results and immutable JSON links.")], -1), U("span", iu, k(a.value.length) + " retained", 1)]),
-				a.value.length ? K("", !0) : (V(), H("div", au, "Completed training attempts will appear here. Your current JSON links are still available under Results & JSON.")),
+			], 64)) : n.value === "versions" ? (V(), H(B, { key: 1 }, [U("section", ou, [
+				U("header", su, [_[15] ||= U("div", null, [U("h3", null, "Saved versions"), U("p", null, "Open any run for its exact results and immutable JSON links.")], -1), U("span", cu, k(a.value.length) + " retained", 1)]),
+				a.value.length ? K("", !0) : (V(), H("div", lu, "Completed training attempts will appear here. Your current JSON links are still available under Results & JSON.")),
 				(V(!0), H(B, null, z(a.value, (e) => (V(), H("article", {
 					key: e.run_id,
 					class: "workspace-version-row"
 				}, [
-					U("div", null, [U("strong", null, k(m(e)), 1), e.is_current ? (V(), H("span", ou, "Current")) : e === a.value[0] ? (V(), H("span", su, "Latest run")) : K("", !0)]),
-					U("div", null, [U("strong", null, k(I(Oc)(e.completed_at)), 1), U("small", null, k(e.run_kind === "boundary" ? "Boundary only" : e.selected_models?.join(" + ")), 1)]),
-					U("div", null, [U("span", { class: O(["pill", e.summary?.tone || ""]) }, k(e.summary?.overall || "Results unavailable"), 3), e.restorable ? K("", !0) : (V(), H("small", cu, "No usable published model"))]),
-					U("div", lu, [U("button", {
+					U("div", null, [U("strong", null, k(m(e)), 1), e.is_current ? (V(), H("span", uu, "Current")) : e === a.value[0] ? (V(), H("span", du, "Latest run")) : K("", !0)]),
+					U("div", null, [U("strong", null, k(I(Mc)(e.completed_at)), 1), U("small", null, k(e.run_kind === "boundary" ? "Boundary only" : e.selected_models?.join(" + ")), 1)]),
+					U("div", null, [U("span", { class: O(["pill", e.summary?.tone || ""]) }, k(e.summary?.overall || "Results unavailable"), 3), e.restorable ? K("", !0) : (V(), H("small", fu, "No usable published model"))]),
+					U("div", pu, [U("button", {
 						type: "button",
 						onClick: (t) => h(e)
-					}, "View results", 8, uu), U("button", {
+					}, "View results", 8, mu), U("button", {
 						type: "button",
 						disabled: !o.value || o.value.run_id === e.run_id,
 						onClick: (t) => i.value = e.run_id
-					}, "Compare", 8, du)])
+					}, "Compare", 8, hu)])
 				]))), 128))
-			]), f.value ? (V(), H("section", fu, [U("header", pu, [_[16] ||= U("div", null, [U("h3", null, "Compare with current"), U("p", null, "Training datasets can change between runs. Compare matching metrics with that context.")], -1), U("button", {
+			]), f.value ? (V(), H("section", gu, [U("header", _u, [_[16] ||= U("div", null, [U("h3", null, "Compare with current"), U("p", null, "Training datasets can change between runs. Compare matching metrics with that context.")], -1), U("button", {
 				type: "button",
 				onClick: _[5] ||= (e) => i.value = ""
-			}, "Close comparison")]), U("div", mu, [(V(!0), H(B, null, z([o.value, f.value].filter(Boolean), (e) => (V(), H("article", { key: e.run_id }, [
-				U("header", hu, [U("h3", null, k(m(e)), 1), U("span", gu, k(e?.is_current ? "Current" : "Comparing"), 1)]),
+			}, "Close comparison")]), U("div", vu, [(V(!0), H(B, null, z([o.value, f.value].filter(Boolean), (e) => (V(), H("article", { key: e.run_id }, [
+				U("header", yu, [U("h3", null, k(m(e)), 1), U("span", bu, k(e?.is_current ? "Current" : "Comparing"), 1)]),
 				(V(!0), H(B, null, z(p.value, (t) => (V(), H("div", {
 					key: t,
 					class: "comparison-model"
@@ -4694,179 +4716,186 @@ var Nc = {
 					key: 0,
 					type: "button",
 					onClick: (t) => h(e)
-				}, "View " + k(m(e)), 9, _u)) : K("", !0)
-			]))), 128))])])) : K("", !0)], 64)) : (V(), H("section", vu, [U("header", yu, [U("div", null, [U("h3", null, "Recordings for “" + k(e.word.phrase) + "”", 1), U("p", null, k(e.word.personal_count || 0) + " personal recordings · " + k(e.word.negative_count || 0) + " reviewed negatives", 1)]), U("button", {
+				}, "View " + k(m(e)), 9, xu)) : K("", !0)
+			]))), 128))])])) : K("", !0)], 64)) : (V(), H("section", Su, [U("header", Cu, [U("div", null, [U("h3", null, "Recordings for “" + k(e.word.phrase) + "”", 1), U("p", null, k(e.word.personal_count || 0) + " personal recordings · " + k(e.word.negative_count || 0) + " reviewed negatives", 1)]), U("button", {
 				type: "button",
 				disabled: I(J).training.running && I(J).session.safe_word !== e.word.safe_word,
 				onClick: _[6] ||= (n) => t.$emit("recordings", e.word)
-			}, [W($, { name: "plus" }), _[17] ||= G("Manage recordings", -1)], 8, bu)]), _[18] ||= U("p", { class: "workspace-note" }, "Review, upload, trim, or restore recordings in the sample manager. Existing versions keep their original models and results.", -1)]))], 8, Vl)
+			}, [W($, { name: "plus" }), _[17] ||= G("Manage recordings", -1)], 8, wu)]), _[18] ||= U("p", { class: "workspace-note" }, "Review, upload, trim, or restore recordings in the sample manager. Existing versions keep their original models and results.", -1)]))], 8, Gl)
 		], 64));
 	}
-}), Su = { class: "app-shell trainer-shell" }, Cu = { class: "workspace-topbar" }, wu = { class: "workspace-brand" }, Tu = { class: "local-trainer-status" }, Eu = ["title"], Du = {
+}), Eu = { class: "app-shell trainer-shell" }, Du = { class: "workspace-topbar" }, Ou = { class: "workspace-brand" }, ku = { class: "local-trainer-status" }, Au = ["title"], ju = {
 	class: "workspace-nav",
 	"aria-label": "Trainer areas"
-}, Ou = ["aria-current", "onClick"], ku = {
+}, Mu = ["aria-current", "onClick"], Nu = {
 	key: 0,
 	class: "nav-count"
-}, Au = ["aria-current"], ju = { class: "workspace-more" }, Mu = {
+}, Pu = ["aria-current"], Fu = { class: "workspace-more" }, Iu = {
 	key: 0,
 	class: "training-status-strip"
-}, Nu = { class: "row" }, Pu = { class: "main-content workspace-main" }, Fu = {
+}, Lu = { class: "row" }, Ru = { class: "main-content workspace-main" }, zu = {
 	key: 0,
 	class: "loading-panel",
 	role: "status"
-}, Iu = { class: "workspace-heading" }, Lu = { class: "eyebrow" }, Ru = {
+}, Bu = { class: "workspace-heading" }, Vu = { class: "eyebrow" }, Hu = {
 	key: 0,
 	class: "pill"
-}, zu = {
+}, Uu = {
 	class: "wizard-steps",
 	"aria-label": "Setup progress"
-}, Bu = [
+}, Wu = [
 	"aria-current",
 	"disabled",
 	"onClick"
-], Vu = { class: "workspace-heading" }, Hu = { class: "training-workspace-grid" }, Uu = { class: "panel training-stages-panel" }, Wu = { class: "workspace-section-title" }, Gu = { class: "console-progress-head" }, Ku = ["aria-valuenow"], qu = {
+], Gu = { class: "workspace-heading" }, Ku = { class: "training-workspace-grid" }, qu = { class: "panel training-stages-panel" }, Ju = { class: "workspace-section-title" }, Yu = { key: 0 }, Xu = { key: 1 }, Zu = {
+	key: 0,
+	class: "accepted-speech-progress"
+}, Qu = { class: "accepted-speech-heading" }, $u = ["aria-valuenow", "aria-valuemax"], ed = { class: "console-progress-head" }, td = ["aria-valuenow"], nd = {
 	key: 0,
 	class: "console-progress-facts"
-}, Ju = { class: "training-stage-list" }, Yu = {
-	key: 0,
-	class: "workspace-note"
-}, Xu = { class: "stack" }, Zu = { class: "panel" }, Qu = { class: "training-run-summary" }, $u = { key: 0 }, ed = { class: "panel inline-training-log" }, td = { class: "workspace-section-title" }, nd = {
+}, rd = {
+	key: 2,
+	class: "training-stage-list",
+	"aria-label": "Overall training stages"
+}, id = ["aria-current"], ad = { key: 0 }, od = { class: "stack" }, sd = { class: "panel" }, cd = { class: "training-run-summary" }, ld = { key: 0 }, ud = {
 	key: 0,
 	class: "training-summary-card"
-}, rd = { class: "training-summary-grid" }, id = {
+}, dd = { class: "training-summary-grid" }, fd = {
 	key: 0,
 	class: "summary-metrics"
-}, ad = { class: "wizard-actions" }, od = ["disabled"], sd = ["disabled"], cd = {
+}, pd = { class: "wizard-actions" }, md = ["disabled"], hd = ["disabled"], gd = {
 	key: 2,
 	class: "workspace-note"
-}, ld = {
+}, _d = {
 	key: 0,
 	class: "panel"
-}, ud = { class: "panel-head" }, dd = { class: "form-grid phrase-form" }, fd = { class: "field wide" }, pd = ["disabled"], md = { class: "field" }, hd = ["disabled"], gd = ["value"], _d = {
+}, vd = { class: "panel-head" }, yd = { class: "form-grid phrase-form" }, bd = { class: "field wide" }, xd = ["disabled"], Sd = { class: "field" }, Cd = ["disabled"], wd = ["value"], Td = {
 	key: 0,
 	class: "field"
-}, vd = ["disabled"], yd = ["value"], bd = { class: "field" }, xd = ["disabled"], Sd = ["disabled"], Cd = ["disabled"], wd = ["disabled"], Td = { class: "row form-actions" }, Ed = ["disabled"], Dd = ["disabled"], Od = ["disabled"], kd = {
+}, Ed = ["disabled"], Dd = ["value"], Od = { class: "field" }, kd = ["disabled"], Ad = ["disabled"], jd = ["disabled"], Md = ["disabled"], Nd = {
+	key: 0,
+	class: "workspace-note"
+}, Pd = { class: "row form-actions" }, Fd = ["disabled"], Id = ["disabled"], Ld = ["disabled"], Rd = {
 	key: 1,
 	class: "panel"
-}, Ad = { class: "panel-head" }, jd = { class: "stats" }, Md = { class: "model-picker" }, Nd = {
+}, zd = { class: "panel-head" }, Bd = { class: "stats" }, Vd = { class: "model-picker" }, Hd = {
 	class: "model-choice-grid",
 	role: "group",
 	"aria-label": "Wake-word models to train"
-}, Pd = ["aria-pressed"], Fd = ["aria-pressed"], Id = ["aria-pressed"], Ld = {
+}, Ud = ["aria-pressed"], Wd = ["aria-pressed"], Gd = ["aria-pressed"], Kd = {
 	key: 0,
 	class: "nano-architecture-panel"
-}, Rd = { class: "nano-architecture-heading" }, zd = {
+}, qd = { class: "nano-architecture-heading" }, Jd = {
 	class: "nano-architecture-grid",
 	role: "group",
 	"aria-label": "NanoWakeWord architectures"
-}, Bd = ["aria-pressed"], Vd = ["aria-pressed"], Hd = {
+}, Yd = ["aria-pressed"], Xd = ["aria-pressed"], Zd = {
 	key: 1,
 	class: "hard-negative-card"
-}, Ud = { class: "hard-negative-head" }, Wd = { class: "hard-negative-engines" }, Gd = { class: "field" }, Kd = { class: "wizard-actions" }, qd = ["disabled"], Jd = { class: "workspace-advanced" }, Yd = { class: "row" }, Xd = ["disabled"], Zd = ["disabled"], Qd = ["disabled"], $d = {
+}, Qd = { class: "hard-negative-head" }, $d = { class: "hard-negative-engines" }, ef = { class: "field" }, tf = { class: "wizard-actions" }, nf = ["disabled"], rf = { class: "workspace-advanced" }, af = { class: "row" }, of = ["disabled"], sf = ["disabled"], cf = ["disabled"], lf = {
 	key: 2,
 	class: "panel"
-}, ef = { class: "workspace-summary" }, tf = { class: "wizard-actions" }, nf = ["disabled"], rf = { class: "hero auto-hero" }, af = { class: "panel" }, of = { class: "toggle-list" }, sf = { class: "form-grid" }, cf = { class: "field" }, lf = { class: "field" }, uf = {
+}, uf = { class: "workspace-summary" }, df = { class: "wizard-actions" }, ff = ["disabled"], pf = { class: "hero auto-hero" }, mf = { class: "panel" }, hf = { class: "toggle-list" }, gf = { class: "form-grid" }, _f = { class: "field" }, vf = { class: "field" }, yf = {
 	key: 0,
 	class: "field"
-}, df = ["value"], ff = { class: "field wide" }, pf = ["value"], mf = { class: "field" }, hf = { class: "panel" }, gf = { class: "form-grid" }, _f = { class: "field" }, vf = { class: "field" }, yf = { class: "model-picker" }, bf = {
+}, bf = ["value"], xf = { class: "field wide" }, Sf = ["value"], Cf = { class: "field" }, wf = { class: "panel" }, Tf = { class: "form-grid" }, Ef = { class: "field" }, Df = { class: "field" }, Of = { class: "model-picker" }, kf = {
 	class: "model-choice-grid",
 	role: "group",
 	"aria-label": "Auto Training wake-word models"
-}, xf = ["aria-pressed"], Sf = ["aria-pressed"], Cf = ["aria-pressed"], wf = {
+}, Af = ["aria-pressed"], jf = ["aria-pressed"], Mf = ["aria-pressed"], Nf = {
 	key: 0,
 	class: "nano-architecture-panel"
-}, Tf = { class: "nano-architecture-heading" }, Ef = {
+}, Pf = { class: "nano-architecture-heading" }, Ff = {
 	class: "nano-architecture-grid",
 	role: "group",
 	"aria-label": "Auto Training NanoWakeWord architectures"
-}, Df = ["aria-pressed"], Of = ["aria-pressed"], kf = {
+}, If = ["aria-pressed"], Lf = ["aria-pressed"], Rf = {
 	key: 1,
 	class: "hard-negative-card"
-}, Af = { class: "hard-negative-head" }, jf = { class: "hard-negative-engines" }, Mf = { class: "field" }, Nf = {
+}, zf = { class: "hard-negative-head" }, Bf = { class: "hard-negative-engines" }, Vf = { class: "field" }, Hf = {
 	key: 0,
 	class: "training-summary-card"
-}, Pf = { class: "training-summary-grid" }, Ff = {
+}, Uf = { class: "training-summary-grid" }, Wf = {
 	key: 0,
 	class: "summary-metrics"
-}, If = { class: "stats" }, Lf = { class: "format-value" }, Rf = { class: "format-value" }, zf = { class: "panel" }, Bf = { class: "form-grid" }, Vf = { class: "field wide" }, Hf = { class: "field wide" }, Uf = { class: "link-row" }, Wf = ["disabled"], Gf = ["disabled"], Kf = { class: "toggle-list compact" }, qf = { class: "panel action-panel" }, Jf = { class: "action-grid" }, Yf = ["disabled"], Xf = ["disabled"], Zf = ["disabled"], Qf = ["disabled"], $f = { class: "audit" }, ep = { class: "hero capture-hero" }, tp = { class: "panel" }, np = { class: "panel-head" }, rp = ["disabled"], ip = { class: "stats" }, ap = { class: "panel" }, op = {
+}, Gf = { class: "stats" }, Kf = { class: "format-value" }, qf = { class: "format-value" }, Jf = { class: "panel" }, Yf = { class: "form-grid" }, Xf = { class: "field wide" }, Zf = { class: "field wide" }, Qf = { class: "link-row" }, $f = ["disabled"], ep = ["disabled"], tp = { class: "toggle-list compact" }, np = { class: "panel action-panel" }, rp = { class: "action-grid" }, ip = ["disabled"], ap = ["disabled"], op = ["disabled"], sp = ["disabled"], cp = { class: "audit" }, lp = { class: "hero capture-hero" }, up = { class: "panel" }, dp = { class: "panel-head" }, fp = ["disabled"], pp = { class: "stats" }, mp = { class: "panel" }, hp = {
 	key: 0,
 	class: "empty-state"
-}, sp = {
+}, gp = {
 	key: 1,
 	class: "audio-list"
-}, cp = {
+}, _p = {
 	key: 0,
 	class: "meta-row"
-}, lp = ["onUpdate:modelValue"], up = ["value"], dp = {
+}, vp = ["onUpdate:modelValue"], yp = ["value"], bp = {
 	key: 1,
 	class: "transcript"
-}, fp = {
+}, xp = {
 	key: 2,
 	class: "transcript"
-}, pp = ["src"], mp = ["disabled", "onClick"], hp = ["disabled", "onClick"], gp = ["disabled", "onClick"], _p = {
+}, Sp = ["src"], Cp = ["disabled", "onClick"], wp = ["disabled", "onClick"], Tp = ["disabled", "onClick"], Ep = {
 	key: 0,
 	class: "hero samples-hero"
-}, vp = { class: "pill hero-pill" }, yp = { class: "panel" }, bp = { class: "panel-head sample-head" }, xp = { class: "segment-control" }, Sp = { class: "row toolbar" }, Cp = ["disabled"], wp = ["disabled"], Tp = ["disabled"], Ep = {
+}, Dp = { class: "pill hero-pill" }, Op = { class: "panel" }, kp = { class: "panel-head sample-head" }, Ap = { class: "segment-control" }, jp = { class: "row toolbar" }, Mp = ["disabled"], Np = ["disabled"], Pp = ["disabled"], Fp = {
 	key: 0,
 	class: "empty-state"
-}, Dp = {
+}, Ip = {
 	key: 1,
 	class: "audio-list compact-list"
-}, Op = { class: "row" }, kp = {
+}, Lp = { class: "row" }, Rp = {
 	key: 0,
 	class: "pill warning"
-}, Ap = {
+}, zp = {
 	key: 0,
 	class: "transcript"
-}, jp = {
+}, Bp = {
 	key: 1,
 	class: "transcript"
-}, Mp = ["src"], Np = ["onClick"], Pp = ["onClick"], Fp = ["disabled", "onClick"], Ip = {
+}, Vp = ["src"], Hp = ["onClick"], Up = ["onClick"], Wp = ["disabled", "onClick"], Gp = {
 	key: 2,
 	class: "pagination"
-}, Lp = ["disabled"], Rp = ["disabled"], zp = { class: "panel" }, Bp = { class: "dropzone" }, Vp = ["disabled"], Hp = { class: "progress-card" }, Up = { class: "progress-track" }, Wp = {
+}, Kp = ["disabled"], qp = ["disabled"], Jp = { class: "panel" }, Yp = { class: "dropzone" }, Xp = ["disabled"], Zp = { class: "progress-card" }, Qp = { class: "progress-track" }, $p = {
 	key: 1,
 	class: "wizard-actions"
-}, Gp = { class: "hero data-hero" }, Kp = { class: "pill hero-pill" }, qp = {
+}, em = { class: "hero data-hero" }, tm = { class: "pill hero-pill" }, nm = {
 	key: 0,
 	class: "panel storage-location-panel"
-}, Jp = { class: "panel-head" }, Yp = ["disabled"], Xp = { class: "storage-location" }, Zp = {
+}, rm = { class: "panel-head" }, im = ["disabled"], am = { class: "storage-location" }, om = {
 	key: 0,
 	class: "pill success"
-}, Qp = {
+}, sm = {
 	key: 1,
 	class: "pill neutral"
-}, $p = {
+}, cm = {
 	key: 0,
 	class: "data-warning"
-}, em = { class: "panel" }, tm = { class: "panel-head" }, nm = ["disabled"], rm = { class: "stats" }, im = { class: "format-value" }, am = {
+}, lm = { class: "panel" }, um = { class: "panel-head" }, dm = ["disabled"], fm = { class: "stats" }, pm = { class: "format-value" }, mm = {
 	key: 0,
 	class: "data-warning"
-}, om = { class: "panel-head" }, sm = { class: "number" }, cm = { class: "data-list" }, lm = { class: "data-copy" }, um = { class: "data-title" }, dm = {
+}, hm = { class: "panel-head" }, gm = { class: "number" }, _m = { class: "data-list" }, vm = { class: "data-copy" }, ym = { class: "data-title" }, bm = {
 	key: 0,
 	class: "data-note"
-}, fm = { class: "data-usage" }, pm = ["disabled", "onClick"], mm = {
+}, xm = { class: "data-usage" }, Sm = ["disabled", "onClick"], Cm = {
 	key: 1,
 	class: "panel empty-state"
-}, hm = {
+}, wm = {
 	key: 1,
 	class: "workspace-footer"
-}, gm = { class: "row" }, _m = {
+}, Tm = { class: "row" }, Em = { class: "modal-head" }, Dm = { class: "row" }, Om = {
 	class: "modal link-modal",
 	role: "dialog",
 	"aria-modal": "true",
 	"aria-label": "Link Tater"
-}, vm = { class: "modal-head" }, ym = {
+}, km = { class: "modal-head" }, Am = {
 	key: 0,
 	class: "link-success"
-}, bm = {
+}, jm = {
 	key: 1,
 	class: "stack"
-}, xm = { class: "field" }, Sm = { class: "field" }, Cm = ["disabled"], wm = 50, Tm = /* @__PURE__ */ fr({
+}, Mm = { class: "field" }, Nm = { class: "field" }, Pm = ["disabled"], Fm = "/static/images/tater-logo-primary.png", Im = "/static/images/tater-logo-light.png", Lm = 50, Rm = /* @__PURE__ */ fr({
 	__name: "TrainerApp",
 	setup(e) {
-		let t = /* @__PURE__ */ F(null), n = /* @__PURE__ */ F(null), r = /* @__PURE__ */ F(!0), i = /* @__PURE__ */ F(""), a = /* @__PURE__ */ F(""), o = /* @__PURE__ */ F(!1), s = [
+		let t = /* @__PURE__ */ F(null), n = /* @__PURE__ */ F(null), r = /* @__PURE__ */ F(null), i = q(() => J.trainingOverview), a = /* @__PURE__ */ F(!0), o = /* @__PURE__ */ F(""), s = /* @__PURE__ */ F(""), c = /* @__PURE__ */ F(!1), l = [
 			{
 				id: "home",
 				label: "Start",
@@ -4887,21 +4916,21 @@ var Nc = {
 				label: "Auto training",
 				icon: "refresh"
 			}
-		], c = q(() => J.wakeWordLibrary.find((e) => e.safe_word === J.selectedWord)), l = q(() => [
+		], u = q(() => J.wakeWordLibrary.find((e) => e.safe_word === J.selectedWord)), d = q(() => [
 			...J.trainMicroWakeWord ? ["MicroWakeWord"] : [],
 			...J.trainOpenWakeWord ? ["openWakeWord"] : [],
 			...J.trainNanoWakeWordCnn ? ["NanoWakeWord CNN"] : [],
 			...J.trainNanoWakeWordGru ? ["NanoWakeWord GRU"] : []
-		]), u = q(() => {
+		]), f = q(() => {
 			let e = String(J.training.safe_word || J.training.summary?.safe_word || ""), t = J.wakeWordLibrary.find((t) => t.safe_word === e)?.phrase;
 			return (J.training.running ? t || J.session.raw_phrase : J.training.summary?.wake_word || t) || e || J.session.raw_phrase || "Wake word";
-		}), d = q(() => {
+		}), p = q(() => {
 			let e = J.samplePage[J.sampleBucket];
-			return Rs.value.slice(e * wm, (e + 1) * wm);
-		}), f = q(() => Math.max(1, Math.ceil(Rs.value.length / wm))), p = q(() => J.auto.state || {}), m = q(() => J.auto.runtime || {}), h = q(() => {
-			let e = p.value, t = [];
-			return e.last_review_result && t.push(`Last review: ${String(e.last_review_result).replaceAll("_", " ")}`), e.last_review_file && t.push(String(e.last_review_file)), e.last_review_transcript && t.push(`STT: “${e.last_review_transcript}”`), e.last_review_error && t.push(`Error: ${e.last_review_error}`), e.last_stt_engine && t.push(`STT engine: ${String(e.last_stt_engine).replaceAll("_", " ")}`), e.last_notify_at && t.push(e.last_notify_error ? `Publish failed: ${e.last_notify_error}` : `Wake word published ${Oc(e.last_notify_at)}`), t.join(" · ") || "No automatic review has run yet.";
-		}), g = q(() => J.training.running ? {
+			return Rs.value.slice(e * Lm, (e + 1) * Lm);
+		}), m = q(() => Math.max(1, Math.ceil(Rs.value.length / Lm))), h = q(() => J.auto.state || {}), g = q(() => J.auto.runtime || {}), _ = q(() => {
+			let e = h.value, t = [];
+			return e.last_review_result && t.push(`Last review: ${String(e.last_review_result).replaceAll("_", " ")}`), e.last_review_file && t.push(String(e.last_review_file)), e.last_review_transcript && t.push(`STT: “${e.last_review_transcript}”`), e.last_review_error && t.push(`Error: ${e.last_review_error}`), e.last_stt_engine && t.push(`STT engine: ${String(e.last_stt_engine).replaceAll("_", " ")}`), e.last_notify_at && t.push(e.last_notify_error ? `Publish failed: ${e.last_notify_error}` : `Wake word published ${Mc(e.last_notify_at)}`), t.join(" · ") || "No automatic review has run yet.";
+		}), v = q(() => J.training.running ? {
 			text: "Training running",
 			tone: "warning"
 		} : J.training.exit_code === 0 ? {
@@ -4913,8 +4942,8 @@ var Nc = {
 		} : {
 			text: `Exit ${J.training.exit_code}`,
 			tone: "error"
-		}), _ = q(() => m.value.review_running ? {
-			text: `Transcribing ${m.value.review_file || "wake"}`,
+		}), y = q(() => g.value.review_running ? {
+			text: `Transcribing ${g.value.review_file || "wake"}`,
 			tone: "warning"
 		} : J.training.running && J.auto.config?.enabled ? {
 			text: "Training running",
@@ -4925,8 +4954,8 @@ var Nc = {
 		} : {
 			text: "Disabled",
 			tone: "neutral"
-		}), v = q(() => J.training.log_lines?.length ? J.training.log_lines : ["No training output yet."]), y = q(() => J.training.progress || null), b = q(() => {
-			let e = String(y.value?.stage || "pipeline").split(":", 1)[0];
+		}), b = q(() => J.training.log_lines?.length ? J.training.log_lines : ["No training output yet."]), x = q(() => J.training.progress || null), S = q(() => {
+			let e = String(x.value?.stage || "pipeline").split(":", 1)[0];
 			return {
 				starting: "Getting ready",
 				datasets: "Training data",
@@ -4940,23 +4969,23 @@ var Nc = {
 				nanowakeword: "NanoWakeWord",
 				complete: "Finished",
 				failed: "Needs attention",
-				worker: "Pipeline progress",
+				worker: i.value?.stages.find((e) => e.status === "running")?.title || "Current task",
 				pipeline: "Live pipeline"
 			}[e] || e.replaceAll("-", " ");
-		}), x = q(() => {
-			let e = y.value?.percent;
+		}), C = q(() => {
+			let e = x.value?.percent;
 			if (e == null) return null;
 			let t = Number(e);
 			return Number.isFinite(t) ? Math.max(0, Math.min(100, t)) : null;
-		}), S = q(() => {
-			let e = y.value;
+		}), w = q(() => {
+			let e = x.value;
 			if (!e) return [];
 			let t = [], n = Number(e.current), r = Number(e.total), i = String(e.unit || "items");
 			return Number.isFinite(n) && Number.isFinite(r) && r > 0 ? t.push(`${Math.round(n).toLocaleString()} / ${Math.round(r).toLocaleString()} ${i}`) : Number.isFinite(n) && n > 0 && t.push(`${Math.round(n).toLocaleString()} ${i}`), e.elapsed && t.push(`Elapsed ${e.elapsed}`), e.eta && t.push(`About ${e.eta} left`), e.rate_text ? t.push(String(e.rate_text)) : Number(e.rate) > 0 && t.push(`${Number(e.rate).toLocaleString()} ${i}/sec`), t;
-		}), C = q(() => {
+		}), ee = q(() => {
 			let e = String(J.session.safe_word || ""), t = J.wakeWords.filter((e) => !e.dual_model);
 			return t.find((t) => String(t.key || "") === e) || t[0];
-		}), w = q(() => (Array.isArray(J.training.summary?.models) ? J.training.summary.models : []).find((e) => e.failure_kind === "quality_rejected" && String(e.id || "").startsWith("nano_"))), ee = q(() => J.wakeWordLibrary.find((e) => e.safe_word === J.session.safe_word)), te = q(() => {
+		}), te = q(() => (Array.isArray(J.training.summary?.models) ? J.training.summary.models : []).find((e) => e.failure_kind === "quality_rejected" && String(e.id || "").startsWith("nano_"))), ne = q(() => J.wakeWordLibrary.find((e) => e.safe_word === J.session.safe_word)), T = q(() => {
 			let e = /* @__PURE__ */ new Map();
 			for (let t of J.managedData.items || []) {
 				let n = e.get(t.category) || [];
@@ -4966,209 +4995,201 @@ var Nc = {
 				name: e,
 				items: t
 			}));
-		}), ne = q(() => J.trainNanoWakeWordCnn || J.trainNanoWakeWordGru), T = q(() => J.autoForm.train_nanowakeword_cnn || J.autoForm.train_nanowakeword_gru), re = q(() => [
+		}), re = q(() => J.trainNanoWakeWordCnn || J.trainNanoWakeWordGru), E = q(() => J.autoForm.train_nanowakeword_cnn || J.autoForm.train_nanowakeword_gru), ie = q(() => [
 			...J.trainMicroWakeWord ? ["MWW"] : [],
 			...J.trainOpenWakeWord ? ["OWW"] : [],
-			...ne.value ? ["NWW"] : []
-		]), E = q(() => [
+			...re.value ? ["NWW"] : []
+		]), ae = q(() => [
 			...J.autoForm.train_microwakeword ? ["MWW"] : [],
 			...J.autoForm.train_openwakeword ? ["OWW"] : [],
-			...T.value ? ["NWW"] : []
+			...E.value ? ["NWW"] : []
 		]);
 		Nn([() => J.language, () => J.ttsMode], Js), Nn(() => J.toast.serial, () => window.setTimeout(() => {
 			J.toast.message = "";
-		}, 4500)), Nn(v, async () => {
-			r.value && (await hn(), r.value && n.value && (n.value.scrollTop = n.value.scrollHeight));
+		}, 4500)), Nn(b, async () => {
+			a.value && (await hn(), a.value && n.value && (n.value.scrollTop = n.value.scrollHeight));
 		}), Nn(() => J.activeView, async (e) => {
-			await hn(), window.scrollTo(0, 0), e === "training" && oe();
-		}), Nn(() => J.consoleOpen, (e) => {
-			e && (J.activeView = "training", J.consoleOpen = !1);
+			await hn(), window.scrollTo(0, 0), e === "training" && D();
+		}), Nn(() => J.consoleOpen, async (e) => {
+			await hn(), e && r.value && !r.value.open ? (r.value.showModal(), D()) : e || r.value?.close();
 		}), Dr(() => {
-			Ec(), document.addEventListener("keydown", ie);
+			Ac(), document.addEventListener("keydown", oe);
 		}), Ar(() => {
-			Dc(), document.removeEventListener("keydown", ie);
+			jc(), document.removeEventListener("keydown", oe);
 		});
-		function ie(e) {
+		function oe(e) {
 			e.key === "Escape" && (J.taterLinkOpen = !1, J.trimItem = null);
 		}
-		function ae() {
+		function se() {
 			let e = n.value;
 			if (!e) return;
 			let t = e.scrollHeight - e.clientHeight - e.scrollTop;
-			r.value = t <= 32;
+			a.value = t <= 32;
 		}
-		function oe() {
+		function D() {
 			let e = n.value;
-			e && (r.value = !0, e.scrollTop = e.scrollHeight);
+			e && (a.value = !0, e.scrollTop = e.scrollHeight);
 		}
-		function se(e) {
+		function ce(e) {
 			J.activeView = e, document.querySelectorAll("details.workspace-more[open]").forEach((e) => e.removeAttribute("open")), (e === "home" ? dc(!0) : e === "auto" ? ac(!1) : e === "captured" ? Xs() : e === "samples" ? Ys() : e === "firmware" ? Promise.all([uc(), dc()]) : e === "data" ? mc() : Promise.resolve()).catch((e) => Z(e instanceof Error ? e.message : "Refresh failed.", "error"));
 		}
-		function D(e) {
+		function le(e) {
 			J.sampleBucket = e;
 		}
-		function ce(e, t) {
+		function ue(e, t) {
 			J.trimBucket = t, J.trimItem = e;
 		}
-		function le() {
-			ne.value ? (J.trainNanoWakeWordCnn = !1, J.trainNanoWakeWordGru = !1) : J.trainNanoWakeWordCnn = !0;
-		}
-		function ue() {
-			T.value ? (J.autoForm.train_nanowakeword_cnn = !1, J.autoForm.train_nanowakeword_gru = !1) : J.autoForm.train_nanowakeword_cnn = !0;
-		}
-		function de(e) {
-			return new Set(String(e || "").split(/[\n,]+/).map((e) => e.trim().toLocaleLowerCase()).filter(Boolean)).size;
+		function de() {
+			re.value ? (J.trainNanoWakeWordCnn = !1, J.trainNanoWakeWordGru = !1) : J.trainNanoWakeWordCnn = !0;
 		}
 		function pe() {
-			i.value = J.autoForm.tater_url || "http://127.0.0.1:8501", a.value = "", o.value = !1, J.taterLinkOpen = !0, hn(() => document.querySelector("#pairing-code")?.focus());
+			E.value ? (J.autoForm.train_nanowakeword_cnn = !1, J.autoForm.train_nanowakeword_gru = !1) : J.autoForm.train_nanowakeword_cnn = !0;
 		}
-		function me() {
-			let e = a.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-			a.value = e.length > 4 ? `${e.slice(0, 4)}-${e.slice(4)}` : e;
+		function me(e) {
+			return new Set(String(e || "").split(/[\n,]+/).map((e) => e.trim().toLocaleLowerCase()).filter(Boolean)).size;
 		}
-		async function he() {
-			if (!i.value.trim() || !a.value.trim()) {
+		function he() {
+			o.value = J.autoForm.tater_url || "http://127.0.0.1:8501", s.value = "", c.value = !1, J.taterLinkOpen = !0, hn(() => document.querySelector("#pairing-code")?.focus());
+		}
+		function ge() {
+			let e = s.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+			s.value = e.length > 4 ? `${e.slice(0, 4)}-${e.slice(4)}` : e;
+		}
+		async function _e() {
+			if (!o.value.trim() || !s.value.trim()) {
 				Z("Tater address and pairing code are required.", "warning");
 				return;
 			}
-			o.value = await cc(i.value, a.value);
+			c.value = await cc(o.value, s.value);
 		}
-		function ge(e) {
+		function ve(e) {
 			let t = [];
 			return e.source_device && t.push(String(e.source_device)), e.wake_word && t.push(String(e.wake_word)), e.max_probability !== null && e.max_probability !== void 0 && t.push(`max ${e.max_probability}`), e.average_probability !== null && e.average_probability !== void 0 && t.push(`avg ${e.average_probability}`), e.detection_profile && t.push(`profile ${String(e.detection_profile).replaceAll("_", " ")}`), e.auto_review_status && t.push(`auto ${String(e.auto_review_status).replaceAll("_", " ")}`), e.vad_max_probability !== null && e.vad_max_probability !== void 0 && t.push(`VAD ${e.vad_max_probability}`), t;
 		}
-		function _e(e) {
+		function ye(e) {
 			let t = [];
 			e.original_name && e.original_name !== e.saved_as && t.push(`From ${e.original_name}`);
-			let n = Oc(e.reviewed_at || e.received_at || e.created_at);
+			let n = Mc(e.reviewed_at || e.received_at || e.created_at);
 			return n && t.push(`Saved ${n}`), e.message && t.push(String(e.message)), e.auto_negative && t.push("Auto-reviewed false positive"), e.auto_positive && t.push("Auto-promoted close miss"), t.join(" · ") || "Training sample";
 		}
-		function ve(e) {
+		function be(e) {
 			let t = e.trim().toLowerCase();
 			return /^(✓|✅)|success|finished/.test(t) ? "success" : /^(✗|❌)|error|failed|traceback/.test(t) ? "error" : /^(⚠|warning)/.test(t) ? "warning" : /^={4,}|^-----|^=====/.test(t) ? "heading" : "";
 		}
-		function ye(e) {
+		function xe(e) {
 			J.selectedWord = e.safe_word, J.activeView = "word";
 		}
-		async function be() {
+		async function Se() {
 			if (J.training.running || Y("session")) {
 				Z("Wait for the active training run before creating another word.", "warning");
 				return;
 			}
 			J.session.safe_word && (await Ks(), J.session.safe_word) || (J.phrase = "", J.selectedWord = "", J.wizardRetrain = !1, J.wizardStep = 0, J.activeView = "trainer");
 		}
-		async function xe(e) {
+		async function Ce(e) {
 			return J.session.safe_word === e.safe_word ? !0 : J.training.running ? (Z("Wait for training before changing the recording workspace.", "warning"), !1) : J.session.safe_word && (await Ks(), J.session.safe_word) ? !1 : (await fc(e), J.session.safe_word === e.safe_word);
 		}
-		async function Se(e) {
-			await xe(e) && (J.selectedWord = e.safe_word, J.wizardRetrain = !0, J.wizardStep = 2, J.activeView = "trainer");
+		async function we(e) {
+			await Ce(e) && (J.selectedWord = e.safe_word, J.wizardRetrain = !0, J.wizardStep = 2, J.activeView = "trainer");
 		}
-		async function Ce(e) {
-			await xe(e) && (J.selectedWord = e.safe_word, se("samples"));
+		async function Te(e) {
+			await Ce(e) && (J.selectedWord = e.safe_word, ce("samples"));
 		}
-		async function we() {
+		async function A() {
 			if (!J.session.safe_word) {
 				let e = J.wakeWordLibrary.find((e) => e.phrase.trim().toLocaleLowerCase() === J.phrase.trim().toLocaleLowerCase());
 				if (e) {
-					ye(e), Z("This phrase is already saved. Open its results or train a new version.", "warning");
+					xe(e), Z("This phrase is already saved. Open its results or train a new version.", "warning");
 					return;
 				}
 				if (await Gs(), !J.session.safe_word) return;
 			}
 			await Ys(!0), J.wizardStep = 1;
 		}
-		async function Te() {
+		async function Ee() {
 			await Ks(), J.session.safe_word || (J.wizardStep = 0);
 		}
-		function A() {
+		function De() {
 			let e = String(J.training.safe_word || J.training.summary?.safe_word || J.session.safe_word || ""), t = J.wakeWordLibrary.find((t) => t.safe_word === e);
-			t ? ye(t) : se("firmware");
+			t ? xe(t) : ce("firmware");
 		}
-		function Ee(e) {
-			let t = e.split(":", 1)[0];
-			return {
-				starting: "Getting ready",
-				datasets: "Training data",
-				tts: "Speech generation",
-				features: "Feature building",
-				model: "Model training",
-				boundary: "Wake boundary",
-				calibration: "Calibration",
-				package: "JSON & models",
-				openwakeword: "openWakeWord",
-				nanowakeword: "NanoWakeWord",
-				complete: "Finished",
-				failed: "Needs attention"
-			}[t] || t.replaceAll("-", " ");
-		}
-		return (e, m) => (V(), H("div", Su, [
-			U("header", Cu, [U("div", wu, [m[66] ||= U("span", { class: "tater-wordmark" }, "Tater", -1), U("div", null, [m[65] ||= U("h1", null, "Wake Word Trainer", -1), U("div", Tu, [
+		return (e, g) => (V(), H("div", Eu, [
+			U("header", Du, [U("div", Ou, [U("picture", { class: "tater-brand-symbol" }, [U("source", {
+				media: "(prefers-color-scheme: light)",
+				srcset: Im
+			}), U("img", {
+				class: "tater-brand-logo",
+				src: Fm,
+				alt: "Tater",
+				width: "112",
+				height: "56"
+			})]), U("div", null, [g[68] ||= U("h1", null, "Wake Word Trainer", -1), U("div", ku, [
 				U("span", null, k("Apple Silicon · local trainer"), 1),
-				U("small", null, k("v47.10")),
+				U("small", null, k("v48")),
 				U("small", { title: I(J).liveState === "live" ? "Updates arrive automatically" : "Updates retry automatically when the connection returns" }, k({
 					live: "Live",
 					connecting: "Connecting…",
 					reconnecting: "Reconnecting…",
 					polling: "Auto refresh",
 					paused: "Paused"
-				}[I(J).liveState]), 9, Eu)
-			])])]), U("nav", Du, [
-				(V(), H(B, null, z(s, (e) => U("button", {
+				}[I(J).liveState]), 9, Au)
+			])])]), U("nav", ju, [
+				(V(), H(B, null, z(l, (e) => U("button", {
 					key: e.id,
 					type: "button",
 					"aria-current": I(J).activeView === e.id || e.id === "firmware" && I(J).activeView === "word" ? "page" : void 0,
-					onClick: (t) => se(e.id)
+					onClick: (t) => ce(e.id)
 				}, [
 					W($, { name: e.icon }, null, 8, ["name"]),
 					G(k(e.label), 1),
-					e.id === "captured" && I(J).captured.captured_count ? (V(), H("span", ku, k(I(J).captured.captured_count), 1)) : K("", !0)
-				], 8, Ou)), 64)),
+					e.id === "captured" && I(J).captured.captured_count ? (V(), H("span", Nu, k(I(J).captured.captured_count), 1)) : K("", !0)
+				], 8, Mu)), 64)),
 				I(Ls) ? (V(), H("button", {
 					key: 0,
 					type: "button",
 					"aria-current": I(J).activeView === "training" ? "page" : void 0,
-					onClick: m[0] ||= (e) => se("training")
-				}, [W($, { name: "activity" }), m[67] ||= G("Training", -1)], 8, Au)) : K("", !0),
-				U("details", ju, [m[68] ||= U("summary", null, "More", -1), U("div", null, [
+					onClick: g[0] ||= (e) => ce("training")
+				}, [W($, { name: "activity" }), g[69] ||= G("Training", -1)], 8, Pu)) : K("", !0),
+				U("details", Fu, [g[70] ||= U("summary", null, "More", -1), U("div", null, [
 					I(J).session.safe_word ? (V(), H("button", {
 						key: 0,
 						type: "button",
-						onClick: m[1] ||= (e) => se("trainer")
+						onClick: g[1] ||= (e) => ce("trainer")
 					}, "Resume setup · " + k(I(J).session.raw_phrase), 1)) : K("", !0),
 					U("button", {
 						type: "button",
-						onClick: m[2] ||= (e) => se("samples")
+						onClick: g[2] ||= (e) => ce("samples")
 					}, "Samples"),
 					U("button", {
 						type: "button",
-						onClick: m[3] ||= (e) => se("data")
+						onClick: g[3] ||= (e) => ce("data")
 					}, "Data & storage"),
 					U("button", {
 						type: "button",
-						onClick: pe
+						onClick: he
 					}, k(I(zs) ? "Tater connection" : "Link Tater"), 1)
 				])])
 			])]),
-			I(J).training.running && I(J).activeView !== "training" ? (V(), H("div", Mu, [U("span", Nu, [
+			I(J).training.running && I(J).activeView !== "training" ? (V(), H("div", Iu, [U("span", Lu, [
 				W($, { name: "activity" }),
-				G("Training “" + k(u.value) + "” · " + k(b.value), 1),
-				x.value === null ? K("", !0) : (V(), H(B, { key: 0 }, [G(" · " + k(x.value.toFixed(1)) + "%", 1)], 64))
+				G("Training “" + k(f.value) + "” · " + k(S.value), 1),
+				C.value === null ? K("", !0) : (V(), H(B, { key: 0 }, [G(" · " + k(C.value.toFixed(1)) + "%", 1)], 64))
 			]), U("button", {
 				type: "button",
-				onClick: m[4] ||= (e) => se("training")
-			}, [m[69] ||= G("Open training", -1), W($, { name: "external" })])])) : K("", !0),
-			U("main", Pu, [I(J).initialized ? (V(), H(B, { key: 1 }, [I(J).activeView === "trainer" ? (V(), H(B, { key: 0 }, [
+				onClick: g[4] ||= (e) => ce("training")
+			}, [g[71] ||= G("Open training", -1), W($, { name: "external" })])])) : K("", !0),
+			U("main", Ru, [I(J).initialized ? (V(), H(B, { key: 1 }, [I(J).activeView === "trainer" ? (V(), H(B, { key: 0 }, [
 				U("button", {
 					type: "button",
 					class: "workspace-back",
-					onClick: m[5] ||= (e) => I(J).activeView = "home"
-				}, [W($, { name: "back" }), m[71] ||= G("Back to start", -1)]),
-				U("header", Iu, [U("div", null, [
-					U("span", Lu, k(I(J).wizardRetrain ? "Improve an existing word" : "New wake word"), 1),
+					onClick: g[5] ||= (e) => I(J).activeView = "home"
+				}, [W($, { name: "back" }), g[73] ||= G("Back to start", -1)]),
+				U("header", Bu, [U("div", null, [
+					U("span", Vu, k(I(J).wizardRetrain ? "Improve an existing word" : "New wake word"), 1),
 					U("h2", null, k(I(J).wizardRetrain ? `Train a new version of “${I(J).phrase}”` : "Create a wake word"), 1),
-					m[72] ||= U("p", null, "Phrase → recordings → models → review.", -1)
-				]), I(J).session.safe_word ? (V(), H("span", Ru, k(I(J).session.raw_phrase), 1)) : K("", !0)]),
-				U("div", zu, [(V(), H(B, null, z([
+					g[74] ||= U("p", null, "Phrase → recordings → models → review.", -1)
+				]), I(J).session.safe_word ? (V(), H("span", Hu, k(I(J).session.raw_phrase), 1)) : K("", !0)]),
+				U("div", Uu, [(V(), H(B, null, z([
 					"Phrase",
 					"Recordings",
 					"Models",
@@ -5177,398 +5198,402 @@ var Nc = {
 					key: e,
 					type: "button",
 					"aria-current": I(J).wizardStep === t ? "step" : void 0,
-					disabled: t > 0 && !I(J).session.safe_word || t === 3 && !l.value.length,
+					disabled: t > 0 && !I(J).session.safe_word || t === 3 && !d.value.length,
 					onClick: (e) => I(J).wizardStep = t
-				}, [U("b", null, k(t < I(J).wizardStep ? "✓" : t + 1), 1), G(k(e), 1)], 8, Bu)), 64))])
-			], 64)) : K("", !0), I(J).activeView === "home" ? (V(), aa(Cl, {
+				}, [U("b", null, k(t < I(J).wizardStep ? "✓" : t + 1), 1), G(k(e), 1)], 8, Wu)), 64))])
+			], 64)) : K("", !0), I(J).activeView === "home" ? (V(), aa(Dl, {
 				key: 1,
-				onCreate: be,
-				onOpen: ye
-			})) : I(J).activeView === "firmware" || I(J).activeView === "word" && !c.value ? (V(), aa(Cl, {
+				onCreate: Se,
+				onOpen: xe
+			})) : I(J).activeView === "firmware" || I(J).activeView === "word" && !u.value ? (V(), aa(Dl, {
 				key: 2,
 				library: "",
-				onCreate: be,
-				onOpen: ye
-			})) : I(J).activeView === "word" && c.value ? (V(), aa(xu, {
+				onCreate: Se,
+				onOpen: xe
+			})) : I(J).activeView === "word" && u.value ? (V(), aa(Tu, {
 				key: 3,
-				word: c.value,
-				onRetrain: Se,
-				onRecordings: Ce
+				word: u.value,
+				onRetrain: we,
+				onRecordings: Te
 			}, null, 8, ["word"])) : I(J).activeView === "training" ? (V(), H(B, { key: 4 }, [
 				U("button", {
 					type: "button",
 					class: "workspace-back",
-					onClick: A
-				}, [W($, { name: "back" }), m[73] ||= G("Back to wake word", -1)]),
-				U("header", Vu, [U("div", null, [
-					m[74] ||= U("span", { class: "eyebrow" }, "Training workspace", -1),
-					U("h2", null, k(I(J).training.running ? "Training" : "Training results for") + " “" + k(u.value) + "”", 1),
+					onClick: De
+				}, [W($, { name: "back" }), g[75] ||= G("Back to wake word", -1)]),
+				U("header", Gu, [U("div", null, [
+					g[76] ||= U("span", { class: "eyebrow" }, "Training workspace", -1),
+					U("h2", null, k(I(J).training.running ? "Training" : "Training results for") + " “" + k(f.value) + "”", 1),
 					U("p", null, k(I(J).training.running ? "The current published version and its JSON links stay available while this run trains." : "Review the report, view saved results, or train another version."), 1)
-				]), U("span", { class: O(["pill", g.value.tone]) }, k(g.value.text), 3)]),
-				U("div", Hu, [U("section", Uu, [
-					U("header", Wu, [U("div", null, [U("h3", null, k(b.value), 1), U("p", null, k(y.value?.label || (I(J).training.running ? "Waiting for training output…" : "No stage details available.")), 1)])]),
-					y.value ? (V(), H("div", {
-						key: 0,
+				]), U("span", { class: O(["pill", v.value.tone]) }, k(v.value.text), 3)]),
+				U("div", Ku, [U("section", qu, [
+					U("header", Ju, [U("div", null, [g[77] ||= U("h3", null, "Training pipeline", -1), i.value?.stages.length ? (V(), H("p", Yu, [G(k(i.value.completed) + " of " + k(i.value.stages.length) + " stages done", 1), I(J).training.running ? (V(), H(B, { key: 0 }, [G(" · " + k(i.value.remaining) + " waiting", 1)], 64)) : K("", !0)])) : (V(), H("p", Xu, "Loading the overall training stages…"))]), U("button", {
+						type: "button",
+						onClick: g[6] ||= (e) => I(J).consoleOpen = !0
+					}, [W($, { name: "file" }), g[78] ||= G("View log", -1)])]),
+					i.value?.speech && (i.value.speech.target || i.value.speech.accepted) ? (V(), H("div", Zu, [
+						U("div", Qu, [g[79] ||= U("span", null, "Accepted wake-word samples", -1), U("strong", null, [G(k(i.value.speech.accepted.toLocaleString()), 1), i.value.speech.target ? (V(), H(B, { key: 0 }, [G(" / " + k(i.value.speech.target.toLocaleString()), 1)], 64)) : K("", !0)])]),
+						i.value.speech.percent === null ? K("", !0) : (V(), H("div", {
+							key: 0,
+							class: "console-progress-track",
+							role: "progressbar",
+							"aria-label": "Accepted wake-word samples",
+							"aria-valuenow": i.value.speech.accepted,
+							"aria-valuemax": i.value.speech.target ?? void 0,
+							"aria-valuemin": "0"
+						}, [U("i", { style: fe({ width: `${i.value.speech.percent}%` }) }, null, 4)], 8, $u)),
+						U("small", null, k(i.value.speech.complete ? "Speech corpus ready." : "Clips count after passing speech and audio checks. Rejected clips are replaced."), 1)
+					])) : K("", !0),
+					x.value ? (V(), H("div", {
+						key: 1,
 						class: O(["console-progress", {
-							indeterminate: x.value === null && !["complete", "failed"].includes(y.value.status || ""),
-							complete: y.value.status === "complete",
-							failed: y.value.status === "failed"
+							indeterminate: C.value === null && !["complete", "failed"].includes(x.value.status || ""),
+							complete: x.value.status === "complete",
+							failed: x.value.status === "failed"
 						}])
 					}, [
-						U("div", Gu, [U("div", null, [m[75] ||= U("span", null, "Current stage progress", -1), U("strong", null, k(y.value.label || "Working…"), 1)]), U("b", null, k(y.value.status === "failed" ? "Failed" : y.value.status === "complete" ? "Done" : x.value === null ? "Working" : `${x.value.toFixed(1)}%`), 1)]),
+						U("div", ed, [U("div", null, [g[80] ||= U("span", null, "Current task progress", -1), U("strong", null, k(x.value.label || "Working…"), 1)]), U("b", null, k(x.value.status === "failed" ? "Failed" : x.value.status === "complete" ? "Done" : C.value === null ? "Working" : `${C.value.toFixed(1)}%`), 1)]),
 						U("div", {
 							class: "console-progress-track",
 							role: "progressbar",
-							"aria-label": "Current training stage progress",
-							"aria-valuenow": x.value ?? void 0,
+							"aria-label": "Current training task progress",
+							"aria-valuenow": C.value ?? void 0,
 							"aria-valuemin": "0",
 							"aria-valuemax": "100"
-						}, [U("i", { style: fe({ width: ["complete", "failed"].includes(y.value.status || "") ? "100%" : x.value === null ? "38%" : `${x.value}%` }) }, null, 4)], 8, Ku),
-						S.value.length ? (V(), H("div", qu, [(V(!0), H(B, null, z(S.value, (e) => (V(), H("span", { key: e }, k(e), 1))), 128))])) : K("", !0)
+						}, [U("i", { style: fe({ width: ["complete", "failed"].includes(x.value.status || "") ? "100%" : C.value === null ? "38%" : `${C.value}%` }) }, null, 4)], 8, td),
+						w.value.length ? (V(), H("div", nd, [(V(!0), H(B, null, z(w.value, (e) => (V(), H("span", { key: e }, k(e), 1))), 128))])) : K("", !0)
 					], 2)) : K("", !0),
-					U("div", Ju, [(V(!0), H(B, null, z(I(J).trainingStages, (e, t) => (V(), H("article", {
-						key: `${t}-${e.stage}`,
-						class: O(e.status)
+					i.value?.stages.length ? (V(), H("div", rd, [(V(!0), H(B, null, z(i.value.stages, (e) => (V(), H("article", {
+						key: e.stage,
+						class: O(e.status),
+						"aria-current": e.status === "running" ? "step" : void 0
 					}, [
 						W($, { name: e.status === "complete" ? "check" : e.status === "running" ? "activity" : "circle" }, null, 8, ["name"]),
-						U("div", null, [U("strong", null, k(Ee(e.stage)), 1), U("small", null, k(e.label), 1)]),
-						U("span", { class: O(["pill", e.status === "complete" ? "success" : e.status === "failed" ? "error" : ""]) }, k(e.status === "complete" ? "Done" : e.status === "failed" ? "Needs attention" : e.status === "running" ? "Running" : e.status), 3)
-					], 2))), 128)), I(J).trainingStages.length ? K("", !0) : (V(), H("p", Yu, "Stage details appear as the trainer reports them."))])
-				]), U("aside", Xu, [U("section", Zu, [m[81] ||= U("h3", null, "This training run", -1), U("dl", Qu, [
-					U("div", null, [m[76] ||= U("dt", null, "Wake word", -1), U("dd", null, k(u.value), 1)]),
-					U("div", null, [m[77] ||= U("dt", null, "Trainer", -1), U("dd", null, k("Apple Silicon · local trainer"), 1)]),
-					U("div", null, [m[78] ||= U("dt", null, "Recordings", -1), U("dd", null, k(I(Ns)) + " personal · " + k(I(Ps)) + " negatives", 1)]),
-					I(J).trainingTargets.length ? (V(), H("div", $u, [m[79] ||= U("dt", null, "Requested models", -1), U("dd", null, k(I(J).trainingTargets.join(", ")), 1)])) : K("", !0),
-					m[80] ||= U("div", null, [U("dt", null, "Published JSON"), U("dd", null, "Existing versions remain available")], -1)
-				])]), m[82] ||= pa("<section class=\"panel\"><h3>When it is ready</h3><p class=\"workspace-note\">Validation results, a saved version, and its JSON links appear on the word’s page.</p><div class=\"row\"><span class=\"pill\">Bundle JSON</span><span class=\"pill\">ESPHome JSON with MicroWakeWord</span></div></section>", 1)])]),
-				U("section", ed, [U("header", td, [m[83] ||= U("div", null, [U("h3", null, "Training log"), U("p", null, "Training continues while you browse other pages.")], -1), r.value ? K("", !0) : (V(), H("button", {
-					key: 0,
-					type: "button",
-					class: "console-follow",
-					onClick: oe
-				}, "Jump to latest"))]), U("pre", {
-					ref_key: "consoleLog",
-					ref: n,
-					class: "console-log",
-					onScrollPassive: ae
-				}, [(V(!0), H(B, null, z(v.value, (e, t) => (V(), H("span", {
-					key: `${t}-${e}`,
-					class: O(ve(e))
-				}, k(e), 3))), 128))], 544)]),
-				!I(J).training.running && I(J).training.summary?.models?.length ? (V(), H("section", nd, [U("header", null, [
+						U("div", null, [U("strong", null, k(e.title), 1), e.status === "running" || e.status === "failed" ? (V(), H("small", ad, k(e.label), 1)) : K("", !0)]),
+						U("span", { class: O(["pill", e.status === "complete" ? "success" : e.status === "failed" ? "error" : ""]) }, k(e.status === "complete" ? "Done" : e.status === "failed" ? "Stopped" : e.status === "running" ? "Running" : "Waiting"), 3)
+					], 10, id))), 128))])) : K("", !0)
+				]), U("aside", od, [U("section", sd, [g[86] ||= U("h3", null, "This training run", -1), U("dl", cd, [
+					U("div", null, [g[81] ||= U("dt", null, "Wake word", -1), U("dd", null, k(f.value), 1)]),
+					U("div", null, [g[82] ||= U("dt", null, "Trainer", -1), U("dd", null, k("Apple Silicon · local trainer"), 1)]),
+					U("div", null, [g[83] ||= U("dt", null, "Recordings", -1), U("dd", null, k(I(Ns)) + " personal · " + k(I(Ps)) + " negatives", 1)]),
+					I(J).trainingTargets.length ? (V(), H("div", ld, [g[84] ||= U("dt", null, "Requested models", -1), U("dd", null, k(I(J).trainingTargets.join(", ")), 1)])) : K("", !0),
+					g[85] ||= U("div", null, [U("dt", null, "Published JSON"), U("dd", null, "Existing versions remain available")], -1)
+				])]), g[87] ||= pa("<section class=\"panel\"><h3>When it is ready</h3><p class=\"workspace-note\">Validation results, a saved version, and its JSON links appear on the word’s page.</p><div class=\"row\"><span class=\"pill\">Bundle JSON</span><span class=\"pill\">ESPHome JSON with MicroWakeWord</span></div></section>", 1)])]),
+				!I(J).training.running && I(J).training.summary?.models?.length ? (V(), H("section", ud, [U("header", null, [
 					U("div", { class: O(["summary-mark", I(J).training.summary.tone]) }, k(I(J).training.summary.tone === "success" ? "✓" : I(J).training.summary.tone === "error" ? "×" : "!"), 3),
 					U("div", null, [
-						m[84] ||= U("span", { class: "eyebrow" }, "Last completed run", -1),
+						g[88] ||= U("span", { class: "eyebrow" }, "Last completed run", -1),
 						U("h4", null, k(I(J).training.summary.wake_word), 1),
-						U("p", null, [G(k(I(J).training.summary.message), 1), I(J).training.summary.completed_at ? (V(), H(B, { key: 0 }, [G(" · " + k(I(Oc)(I(J).training.summary.completed_at)), 1)], 64)) : K("", !0)])
+						U("p", null, [G(k(I(J).training.summary.message), 1), I(J).training.summary.completed_at ? (V(), H(B, { key: 0 }, [G(" · " + k(I(Mc)(I(J).training.summary.completed_at)), 1)], 64)) : K("", !0)])
 					]),
 					U("span", { class: O(["pill", I(J).training.summary.tone]) }, k(I(J).training.summary.overall), 3)
-				]), U("div", rd, [(V(!0), H(B, null, z(I(J).training.summary.models, (e) => (V(), H("article", {
+				]), U("div", dd, [(V(!0), H(B, null, z(I(J).training.summary.models, (e) => (V(), H("article", {
 					key: e.id,
 					class: O(e.tone)
 				}, [
 					U("header", null, [U("div", null, [U("span", null, k(e.id.replaceAll("_", " ")), 1), U("strong", null, k(e.label), 1)]), U("b", null, k(e.rating), 1)]),
 					U("p", null, k(e.message), 1),
-					e.metrics?.length ? (V(), H("div", id, [(V(!0), H(B, null, z(e.metrics, (e) => (V(), H("span", { key: `${e.label}-${e.value}` }, [U("small", null, k(e.label), 1), U("strong", null, k(e.value), 1)]))), 128))])) : K("", !0)
+					e.metrics?.length ? (V(), H("div", fd, [(V(!0), H(B, null, z(e.metrics, (e) => (V(), H("span", { key: `${e.label}-${e.value}` }, [U("small", null, k(e.label), 1), U("strong", null, k(e.value), 1)]))), 128))])) : K("", !0)
 				], 2))), 128))])])) : K("", !0),
-				U("div", ad, [I(J).training.running ? (V(), H("button", {
+				U("div", pd, [I(J).training.running ? (V(), H("button", {
 					key: 0,
 					type: "button",
 					disabled: I(Y)("session"),
-					onClick: m[6] ||= (...e) => I(Ks) && I(Ks)(...e)
-				}, [W($, { name: "stop" }), m[85] ||= G("Stop training", -1)], 8, od)) : I(J).session.safe_word ? (V(), H("button", {
+					onClick: g[7] ||= (...e) => I(Ks) && I(Ks)(...e)
+				}, [W($, { name: "stop" }), g[89] ||= G("Stop training", -1)], 8, md)) : I(J).session.safe_word ? (V(), H("button", {
 					key: 1,
 					type: "button",
 					disabled: I(Y)("session"),
-					onClick: Te
-				}, "End setup session", 8, sd)) : (V(), H("span", cd, "Every saved version stays in your library.")), U("button", {
+					onClick: Ee
+				}, "End setup session", 8, hd)) : (V(), H("span", gd, "Every saved version stays in your library.")), U("button", {
 					type: "button",
 					class: "primary",
-					onClick: A
+					onClick: De
 				}, [G(k(I(J).training.running ? "View current word" : "View results & JSON"), 1), W($, { name: "next" })])])
-			], 64)) : I(J).activeView === "trainer" && I(J).wizardStep !== 1 ? (V(), H(B, { key: 5 }, [I(J).wizardStep === 0 ? (V(), H("section", ld, [
-				U("header", ud, [
-					m[86] ||= U("div", { class: "number" }, "1", -1),
-					m[87] ||= U("div", null, [U("h3", null, "Phrase + voice"), U("p", null, "The phrase and voice route lock while a session is active.")], -1),
+			], 64)) : I(J).activeView === "trainer" && I(J).wizardStep !== 1 ? (V(), H(B, { key: 5 }, [I(J).wizardStep === 0 ? (V(), H("section", _d, [
+				U("header", vd, [
+					g[90] ||= U("div", { class: "number" }, "1", -1),
+					g[91] ||= U("div", null, [U("h3", null, "Phrase + voice"), U("p", null, "The phrase and voice route lock while a session is active.")], -1),
 					U("span", { class: O(["pill", I(J).session.safe_word ? "success" : ""]) }, k(I(J).session.safe_word ? `Session · ${I(J).session.safe_word}` : "No session"), 3)
 				]),
-				U("div", dd, [
-					U("label", fd, [m[88] ||= U("span", null, "Wake phrase", -1), R(U("input", {
-						"onUpdate:modelValue": m[7] ||= (e) => I(J).phrase = e,
+				U("div", yd, [
+					U("label", bd, [g[92] ||= U("span", null, "Wake phrase", -1), R(U("input", {
+						"onUpdate:modelValue": g[8] ||= (e) => I(J).phrase = e,
 						type: "text",
 						placeholder: "e.g. \"hey tater\"",
 						disabled: !!I(J).session.safe_word || I(Y)("session"),
-						onKeyup: ls(we, ["enter"])
-					}, null, 40, pd), [[Qo, I(J).phrase]])]),
-					U("label", md, [
-						m[89] ||= U("span", null, "Language", -1),
+						onKeyup: ls(A, ["enter"])
+					}, null, 40, xd), [[Qo, I(J).phrase]])]),
+					U("label", Sd, [
+						g[93] ||= U("span", null, "Language", -1),
 						R(U("select", {
-							"onUpdate:modelValue": m[8] ||= (e) => I(J).language = e,
+							"onUpdate:modelValue": g[9] ||= (e) => I(J).language = e,
 							disabled: !!I(J).session.safe_word || I(Y)("session")
 						}, [(V(!0), H(B, null, z(I(J).languages, (e) => (V(), H("option", {
 							key: e.code,
 							value: e.code
-						}, k(e.label), 9, gd))), 128))], 8, hd), [[ts, I(J).language]]),
+						}, k(e.label), 9, wd))), 128))], 8, Cd), [[ts, I(J).language]]),
 						U("small", null, k(I(Is)), 1)
 					]),
-					I(J).language === "en" && I(J).ttsMode !== "piper" ? (V(), H("label", _d, [
-						m[90] ||= U("span", null, "English accent emphasis", -1),
+					I(J).language === "en" && I(J).ttsMode !== "piper" ? (V(), H("label", Td, [
+						g[94] ||= U("span", null, "English accent emphasis", -1),
 						R(U("select", {
-							"onUpdate:modelValue": m[9] ||= (e) => I(J).englishAccent = e,
+							"onUpdate:modelValue": g[10] ||= (e) => I(J).englishAccent = e,
 							disabled: !!I(J).session.safe_word || I(Y)("session")
 						}, [(V(!0), H(B, null, z(I(J).englishAccents, (e) => (V(), H("option", {
 							key: e.code,
 							value: e.code
-						}, k(e.label), 9, yd))), 128))], 8, vd), [[ts, I(J).englishAccent]]),
-						m[91] ||= U("small", null, "Qwen emphasizes this accent; MOSS carries it through accepted references. OmniVoice and Piper keep broad English coverage.", -1)
+						}, k(e.label), 9, Dd))), 128))], 8, Ed), [[ts, I(J).englishAccent]]),
+						g[95] ||= U("small", null, "Designed voices emphasize this accent. Reference voices retain their original accents.", -1)
 					])) : K("", !0),
-					U("label", bd, [
-						m[92] ||= U("span", null, "TTS source", -1),
+					U("label", Od, [
+						g[96] ||= U("span", null, "TTS source", -1),
 						R(U("select", {
-							"onUpdate:modelValue": m[10] ||= (e) => I(J).ttsMode = e,
+							"onUpdate:modelValue": g[11] ||= (e) => I(J).ttsMode = e,
 							disabled: !!I(J).session.safe_word || I(Y)("session")
 						}, [
 							U("option", {
 								value: "hybrid",
 								disabled: !I(J).languages.find((e) => e.code === I(J).language)?.engines?.includes("piper")
-							}, "Four-provider ensemble · recommended", 8, Sd),
+							}, "Qwen + Pocket + Piper · recommended", 8, Ad),
 							U("option", {
 								value: "modern",
 								disabled: !I(J).languages.find((e) => e.code === I(J).language)?.engines?.some((e) => e !== "piper")
-							}, "Modern only · no Piper", 8, Cd),
+							}, "Modern only · no Piper", 8, jd),
 							U("option", {
 								value: "piper",
 								disabled: !I(J).languages.find((e) => e.code === I(J).language)?.engines?.includes("piper")
-							}, "Piper only · legacy", 8, wd)
-						], 8, xd), [[ts, I(J).ttsMode]]),
-						m[93] ||= U("small", null, "Models download once and stay cached.", -1)
+							}, "Piper only · legacy", 8, Md)
+						], 8, kd), [[ts, I(J).ttsMode]]),
+						g[97] ||= U("small", null, "Models download once and stay cached.", -1)
 					])
 				]),
-				U("div", Td, [
+				I(J).language === "en" && I(J).ttsMode !== "piper" && I(J).session.child_voice_mix !== "off" ? (V(), H("p", Nd, "English voices: 50% children, 10% teenagers, 40% adults. JIBO and SpeechOcean reference audio downloads once (about 3 GB) and stays in your data folder.")) : K("", !0),
+				U("div", Pd, [
 					I(J).session.safe_word ? (V(), H("button", {
 						key: 1,
 						type: "button",
 						class: "button danger",
 						disabled: I(Y)("session"),
-						onClick: Te
-					}, k(I(Y)("session") ? "Stopping…" : I(J).training.running ? "Stop training + end session" : "End setup session"), 9, Dd)) : (V(), H("button", {
+						onClick: Ee
+					}, k(I(Y)("session") ? "Stopping…" : I(J).training.running ? "Stop training + end session" : "End setup session"), 9, Id)) : (V(), H("button", {
 						key: 0,
 						type: "button",
 						class: "button primary",
 						disabled: I(Y)("session") || !I(J).phrase.trim(),
-						onClick: we
-					}, k(I(Y)("session") ? "Starting…" : "Continue"), 9, Ed)),
+						onClick: A
+					}, k(I(Y)("session") ? "Starting…" : "Continue"), 9, Fd)),
 					I(J).session.safe_word ? (V(), H("button", {
 						key: 2,
 						type: "button",
 						class: "primary",
-						onClick: we
+						onClick: A
 					}, "Continue to recordings")) : K("", !0),
 					U("button", {
 						type: "button",
 						disabled: !I(J).phrase.trim(),
-						onClick: m[11] ||= (...e) => I(qs) && I(qs)(...e)
-					}, "System preview", 8, Od)
+						onClick: g[12] ||= (...e) => I(qs) && I(qs)(...e)
+					}, "System preview", 8, Ld)
 				])
-			])) : I(J).wizardStep === 2 ? (V(), H("section", kd, [
-				U("header", Ad, [
-					m[94] ||= U("div", { class: "number" }, "3", -1),
-					m[95] ||= U("div", null, [U("h3", null, "Train wake word"), U("p", null, "Personal positives and reviewed false-wake negatives are automatically included.")], -1),
-					U("span", { class: O(["pill", g.value.tone]) }, k(g.value.text), 3)
+			])) : I(J).wizardStep === 2 ? (V(), H("section", Rd, [
+				U("header", zd, [
+					g[98] ||= U("div", { class: "number" }, "3", -1),
+					g[99] ||= U("div", null, [U("h3", null, "Train wake word"), U("p", null, "Personal positives and reviewed false-wake negatives are automatically included.")], -1),
+					U("span", { class: O(["pill", v.value.tone]) }, k(v.value.text), 3)
 				]),
-				U("div", jd, [
-					U("article", null, [m[96] ||= U("span", null, "Positive samples", -1), U("strong", null, k(I(Ns)), 1)]),
-					U("article", null, [m[97] ||= U("span", null, "Negative samples", -1), U("strong", null, k(I(Ps)), 1)]),
-					m[98] ||= U("article", null, [U("span", null, "Training format"), U("strong", { class: "format-value" }, "16 kHz · mono · WAV")], -1)
+				U("div", Bd, [
+					U("article", null, [g[100] ||= U("span", null, "Positive samples", -1), U("strong", null, k(I(Ns)), 1)]),
+					U("article", null, [g[101] ||= U("span", null, "Negative samples", -1), U("strong", null, k(I(Ps)), 1)]),
+					g[102] ||= U("article", null, [U("span", null, "Training format"), U("strong", { class: "format-value" }, "16 kHz · mono · WAV")], -1)
 				]),
-				U("div", Md, [
-					U("div", Nd, [
+				U("div", Vd, [
+					U("div", Hd, [
 						U("button", {
 							type: "button",
 							class: O(["model-choice", { active: I(J).trainMicroWakeWord }]),
 							"aria-pressed": I(J).trainMicroWakeWord,
-							onClick: m[12] ||= (e) => I(J).trainMicroWakeWord = !I(J).trainMicroWakeWord
-						}, [...m[99] ||= [
+							onClick: g[13] ||= (e) => I(J).trainMicroWakeWord = !I(J).trainMicroWakeWord
+						}, [...g[103] ||= [
 							U("i", null, "MWW", -1),
 							U("span", null, [U("strong", null, "MicroWakeWord"), U("small", null, "TFLite for ESP32 satellites and ESPHome.")], -1),
 							U("b", null, "✓", -1)
-						]], 10, Pd),
+						]], 10, Ud),
 						U("button", {
 							type: "button",
 							class: O(["model-choice", { active: I(J).trainOpenWakeWord }]),
 							"aria-pressed": I(J).trainOpenWakeWord,
-							onClick: m[13] ||= (e) => I(J).trainOpenWakeWord = !I(J).trainOpenWakeWord
-						}, [...m[100] ||= [
+							onClick: g[14] ||= (e) => I(J).trainOpenWakeWord = !I(J).trainOpenWakeWord
+						}, [...g[104] ||= [
 							U("i", null, "OWW", -1),
 							U("span", null, [U("strong", null, "openWakeWord"), U("small", null, "ONNX for satellites with OWW support.")], -1),
 							U("b", null, "✓", -1)
-						]], 10, Fd),
+						]], 10, Wd),
 						U("button", {
 							type: "button",
-							class: O(["model-choice", { active: ne.value }]),
-							"aria-pressed": ne.value,
-							onClick: le
-						}, [...m[101] ||= [
+							class: O(["model-choice", { active: re.value }]),
+							"aria-pressed": re.value,
+							onClick: de
+						}, [...g[105] ||= [
 							U("i", null, "NWW", -1),
 							U("span", null, [U("strong", null, "NanoWakeWord"), U("small", null, "ONNX with selectable CNN and GRU builds.")], -1),
 							U("b", null, "✓", -1)
-						]], 10, Id)
+						]], 10, Gd)
 					]),
-					ne.value ? (V(), H("div", Ld, [U("div", Rd, [m[102] ||= U("div", null, [U("strong", null, "NanoWakeWord architectures"), U("small", null, "Select either architecture or train both.")], -1), U("span", null, k(I(J).trainNanoWakeWordCnn && I(J).trainNanoWakeWordGru ? "2 selected" : "1 selected"), 1)]), U("div", zd, [U("button", {
+					re.value ? (V(), H("div", Kd, [U("div", qd, [g[106] ||= U("div", null, [U("strong", null, "NanoWakeWord architectures"), U("small", null, "Select either architecture or train both.")], -1), U("span", null, k(I(J).trainNanoWakeWordCnn && I(J).trainNanoWakeWordGru ? "2 selected" : "1 selected"), 1)]), U("div", Jd, [U("button", {
 						type: "button",
 						class: O(["architecture-choice", { active: I(J).trainNanoWakeWordCnn }]),
 						"aria-pressed": I(J).trainNanoWakeWordCnn,
-						onClick: m[14] ||= (e) => I(J).trainNanoWakeWordCnn = !I(J).trainNanoWakeWordCnn
-					}, [...m[103] ||= [
+						onClick: g[15] ||= (e) => I(J).trainNanoWakeWordCnn = !I(J).trainNanoWakeWordCnn
+					}, [...g[107] ||= [
 						U("i", null, "CNN", -1),
 						U("span", null, [U("strong", null, "CNN"), U("small", null, "Recommended default with stronger recall.")], -1),
 						U("b", null, "✓", -1)
-					]], 10, Bd), U("button", {
+					]], 10, Yd), U("button", {
 						type: "button",
 						class: O(["architecture-choice", { active: I(J).trainNanoWakeWordGru }]),
 						"aria-pressed": I(J).trainNanoWakeWordGru,
-						onClick: m[15] ||= (e) => I(J).trainNanoWakeWordGru = !I(J).trainNanoWakeWordGru
-					}, [...m[104] ||= [
+						onClick: g[16] ||= (e) => I(J).trainNanoWakeWordGru = !I(J).trainNanoWakeWordGru
+					}, [...g[108] ||= [
 						U("i", null, "GRU", -1),
 						U("span", null, [U("strong", null, "GRU"), U("small", null, "Recurrent model tuned for fewer false triggers.")], -1),
 						U("b", null, "✓", -1)
-					]], 10, Vd)])])) : K("", !0),
-					re.value.length ? (V(), H("section", Hd, [
-						U("header", Ud, [
-							m[105] ||= U("div", { class: "hard-negative-icon" }, "−", -1),
-							m[106] ||= U("div", null, [
+					]], 10, Xd)])])) : K("", !0),
+					ie.value.length ? (V(), H("section", Zd, [
+						U("header", Qd, [
+							g[109] ||= U("div", { class: "hard-negative-icon" }, "−", -1),
+							g[110] ||= U("div", null, [
 								U("span", { class: "eyebrow" }, "Optional precision tuning"),
 								U("strong", null, "Hard negative training"),
 								U("small", null, "Teach the selected models which similar-sounding phrases must not wake the assistant.")
 							], -1),
-							U("b", null, k(de(I(J).generatedNegativePhrases) ? `${de(I(J).generatedNegativePhrases)} phrase${de(I(J).generatedNegativePhrases) === 1 ? "" : "s"}` : "Optional"), 1)
+							U("b", null, k(me(I(J).generatedNegativePhrases) ? `${me(I(J).generatedNegativePhrases)} phrase${me(I(J).generatedNegativePhrases) === 1 ? "" : "s"}` : "Optional"), 1)
 						]),
-						U("div", Wd, [m[107] ||= U("span", null, "Applied to", -1), (V(), H(B, null, z([
+						U("div", $d, [g[111] ||= U("span", null, "Applied to", -1), (V(), H(B, null, z([
 							"MWW",
 							"OWW",
 							"NWW"
 						], (e) => U("i", {
 							key: e,
-							class: O({ active: re.value.includes(e) })
+							class: O({ active: ie.value.includes(e) })
 						}, k(e), 3)), 64))]),
-						U("label", Gd, [
-							m[108] ||= U("span", null, "Phrases to reject", -1),
+						U("label", ef, [
+							g[112] ||= U("span", null, "Phrases to reject", -1),
 							R(U("textarea", {
-								"onUpdate:modelValue": m[16] ||= (e) => I(J).generatedNegativePhrases = e,
+								"onUpdate:modelValue": g[17] ||= (e) => I(J).generatedNegativePhrases = e,
 								rows: "4",
 								placeholder: "hey later\nhey waiter\nokay tater"
 							}, null, 512), [[Qo, I(J).generatedNegativePhrases]]),
-							m[109] ||= U("small", null, "One phrase per line. Each selected engine synthesizes and validates these near-misses alongside reviewed recordings and its broad negative data.", -1)
+							g[113] ||= U("small", null, "One phrase per line. Each selected engine synthesizes and validates these near-misses alongside reviewed recordings and its broad negative data.", -1)
 						]),
-						m[110] ||= U("footer", null, [U("span", null, "Unchanged phrases reuse their cached audio on later runs."), U("strong", null, "The actual wake phrase is ignored automatically.")], -1)
+						g[114] ||= U("footer", null, [U("span", null, "Unchanged phrases reuse their cached audio on later runs."), U("strong", null, "The actual wake phrase is ignored automatically.")], -1)
 					])) : K("", !0)
 				]),
-				U("div", Kd, [U("button", {
+				U("div", tf, [U("button", {
 					type: "button",
-					onClick: m[17] ||= (e) => I(J).wizardStep = 1
+					onClick: g[18] ||= (e) => I(J).wizardStep = 1
 				}, "Back to recordings"), U("button", {
 					type: "button",
 					class: "primary",
-					disabled: !I(J).session.safe_word || !l.value.length || I(J).training.running,
-					onClick: m[18] ||= (e) => I(J).wizardStep = 3
-				}, [m[111] ||= G("Review training", -1), W($, { name: "next" })], 8, qd)]),
-				U("details", Jd, [m[112] ||= U("summary", null, "Additional training actions", -1), U("div", Yd, [
+					disabled: !I(J).session.safe_word || !d.value.length || I(J).training.running,
+					onClick: g[19] ||= (e) => I(J).wizardStep = 3
+				}, [g[115] ||= G("Review training", -1), W($, { name: "next" })], 8, nf)]),
+				U("details", rf, [g[116] ||= U("summary", null, "Additional training actions", -1), U("div", af, [
 					U("button", {
 						type: "button",
 						class: "boundary-button",
-						disabled: !ee.value?.boundary_only_ready || I(J).training.running || I(Y)("boundary-start"),
-						onClick: m[19] ||= (...e) => I(yc) && I(yc)(...e)
-					}, k(I(Y)("boundary-start") ? "Starting boundary…" : "Retrain boundary only"), 9, Xd),
-					C.value ? (V(), H("button", {
+						disabled: !ne.value?.boundary_only_ready || I(J).training.running || I(Y)("boundary-start"),
+						onClick: g[20] ||= (...e) => I(yc) && I(yc)(...e)
+					}, k(I(Y)("boundary-start") ? "Starting boundary…" : "Retrain boundary only"), 9, of),
+					ee.value ? (V(), H("button", {
 						key: 0,
 						type: "button",
 						disabled: I(J).training.running || I(Y)("oww-retry"),
-						onClick: m[20] ||= (e) => I(bc)(String(C.value.key || ""))
-					}, k(I(Y)("oww-retry") ? "Starting OWW…" : "Retry OWW only"), 9, Zd)) : K("", !0),
-					w.value ? (V(), H("button", {
+						onClick: g[21] ||= (e) => I(bc)(String(ee.value.key || ""))
+					}, k(I(Y)("oww-retry") ? "Starting OWW…" : "Retry OWW only"), 9, sf)) : K("", !0),
+					te.value ? (V(), H("button", {
 						key: 1,
 						type: "button",
 						disabled: I(J).training.running || I(Y)("nww-revalidate"),
-						onClick: m[21] ||= (e) => I(xc)(String(w.value.id || "").replace("nano_", ""), String(I(J).session.safe_word || ""))
-					}, k(I(Y)("nww-revalidate") ? "Checking NWW…" : `Revalidate ${String(w.value.label || "NWW")} candidate`), 9, Qd)) : K("", !0)
+						onClick: g[22] ||= (e) => I(xc)(String(te.value.id || "").replace("nano_", ""), String(I(J).session.safe_word || ""))
+					}, k(I(Y)("nww-revalidate") ? "Checking NWW…" : `Revalidate ${String(te.value.label || "NWW")} candidate`), 9, cf)) : K("", !0)
 				])])
-			])) : (V(), H("section", $d, [
+			])) : (V(), H("section", lf, [
 				U("h3", null, "Ready to train “" + k(I(J).phrase) + "”", 1),
-				U("dl", ef, [
-					m[113] ||= U("dt", null, "Language", -1),
+				U("dl", uf, [
+					g[117] ||= U("dt", null, "Language", -1),
 					U("dd", null, k(I(J).languages.find((e) => e.code === I(J).language)?.label || I(J).language), 1),
-					m[114] ||= U("dt", null, "Voice generation", -1),
+					g[118] ||= U("dt", null, "Voice generation", -1),
 					U("dd", null, k(I(Is)), 1),
-					m[115] ||= U("dt", null, "English accent", -1),
+					g[119] ||= U("dt", null, "English accent", -1),
 					U("dd", null, k(I(J).englishAccents.find((e) => e.code === I(J).englishAccent)?.label || I(J).englishAccent), 1),
-					m[116] ||= U("dt", null, "Recordings", -1),
+					g[120] ||= U("dt", null, "Recordings", -1),
 					U("dd", null, k(I(Ns)) + " personal · " + k(I(Ps)) + " reviewed negatives · generated voices included", 1),
-					m[117] ||= U("dt", null, "Models", -1),
-					U("dd", null, k(l.value.join(", ")), 1),
-					m[118] ||= U("dt", null, "Phrases to reject", -1),
-					U("dd", null, k(de(I(J).generatedNegativePhrases)) + " configured", 1),
-					m[119] ||= U("dt", null, "Your results", -1),
-					m[120] ||= U("dd", null, "Saved validation report, version history, bundle JSON, and ESPHome JSON when MicroWakeWord is included.", -1)
+					g[121] ||= U("dt", null, "Models", -1),
+					U("dd", null, k(d.value.join(", ")), 1),
+					g[122] ||= U("dt", null, "Phrases to reject", -1),
+					U("dd", null, k(me(I(J).generatedNegativePhrases)) + " configured", 1),
+					g[123] ||= U("dt", null, "Your results", -1),
+					g[124] ||= U("dd", null, "Saved validation report, version history, bundle JSON, and ESPHome JSON when MicroWakeWord is included.", -1)
 				]),
-				m[122] ||= U("p", { class: "workspace-note" }, "Earlier saved versions and their JSON links stay available throughout training.", -1),
-				U("div", tf, [U("button", {
+				g[126] ||= U("p", { class: "workspace-note" }, "Earlier saved versions and their JSON links stay available throughout training.", -1),
+				U("div", df, [U("button", {
 					type: "button",
-					onClick: m[22] ||= (e) => I(J).wizardStep = 2
+					onClick: g[23] ||= (e) => I(J).wizardStep = 2
 				}, "Back to models"), U("button", {
 					type: "button",
 					class: "primary",
 					disabled: I(J).training.running || I(Y)("training-start") || !I(J).session.safe_word,
-					onClick: m[23] ||= (...e) => I(vc) && I(vc)(...e)
-				}, [W($, { name: "activity" }), m[121] ||= G("Start training", -1)], 8, nf)])
+					onClick: g[24] ||= (...e) => I(vc) && I(vc)(...e)
+				}, [W($, { name: "activity" }), g[125] ||= G("Start training", -1)], 8, ff)])
 			]))], 64)) : I(J).activeView === "auto" ? (V(), H(B, { key: 6 }, [
-				U("section", rf, [m[123] ||= U("div", null, [
+				U("section", pf, [g[127] ||= U("div", null, [
 					U("span", { class: "eyebrow" }, "False-positive loop"),
 					U("h2", null, "Auto Training"),
 					U("p", null, "Transcribe captures, sort negatives, recover close misses, retrain on schedule, and publish through Tater.")
-				], -1), U("span", { class: O(["pill hero-pill", _.value.tone]) }, k(_.value.text), 3)]),
-				U("section", af, [
-					m[133] ||= U("header", { class: "panel-head" }, [U("div", { class: "number" }, "1"), U("div", null, [U("h3", null, "Review rules"), U("p", null, "Conservative local STT keeps uncertain clips in the manual inbox.")])], -1),
-					U("div", of, [
+				], -1), U("span", { class: O(["pill hero-pill", y.value.tone]) }, k(y.value.text), 3)]),
+				U("section", mf, [
+					g[137] ||= U("header", { class: "panel-head" }, [U("div", { class: "number" }, "1"), U("div", null, [U("h3", null, "Review rules"), U("p", null, "Conservative local STT keeps uncertain clips in the manual inbox.")])], -1),
+					U("div", hf, [
 						U("label", null, [R(U("input", {
-							"onUpdate:modelValue": m[24] ||= (e) => I(J).autoForm.enabled = e,
+							"onUpdate:modelValue": g[25] ||= (e) => I(J).autoForm.enabled = e,
 							type: "checkbox"
-						}, null, 512), [[$o, I(J).autoForm.enabled]]), m[124] ||= U("span", null, [U("strong", null, "Enable Auto Training"), U("small", null, "Queue eligible wake triggers for local transcription.")], -1)]),
+						}, null, 512), [[$o, I(J).autoForm.enabled]]), g[128] ||= U("span", null, [U("strong", null, "Enable Auto Training"), U("small", null, "Queue eligible wake triggers for local transcription.")], -1)]),
 						U("label", null, [R(U("input", {
-							"onUpdate:modelValue": m[25] ||= (e) => I(J).autoForm.delete_confirmed_wakes = e,
+							"onUpdate:modelValue": g[26] ||= (e) => I(J).autoForm.delete_confirmed_wakes = e,
 							type: "checkbox"
-						}, null, 512), [[$o, I(J).autoForm.delete_confirmed_wakes]]), m[125] ||= U("span", null, [U("strong", null, "Delete confirmed good wakes"), U("small", null, "Remove normal triggers when STT confirms the phrase.")], -1)]),
+						}, null, 512), [[$o, I(J).autoForm.delete_confirmed_wakes]]), g[129] ||= U("span", null, [U("strong", null, "Delete confirmed good wakes"), U("small", null, "Remove normal triggers when STT confirms the phrase.")], -1)]),
 						U("label", null, [R(U("input", {
-							"onUpdate:modelValue": m[26] ||= (e) => I(J).autoForm.promote_close_misses = e,
+							"onUpdate:modelValue": g[27] ||= (e) => I(J).autoForm.promote_close_misses = e,
 							type: "checkbox"
-						}, null, 512), [[$o, I(J).autoForm.promote_close_misses]]), m[126] ||= U("span", null, [U("strong", null, "Promote confirmed close misses"), U("small", null, "Move verified close misses into positive samples.")], -1)])
+						}, null, 512), [[$o, I(J).autoForm.promote_close_misses]]), g[130] ||= U("span", null, [U("strong", null, "Promote confirmed close misses"), U("small", null, "Move verified close misses into positive samples.")], -1)])
 					]),
-					U("div", sf, [
-						U("label", cf, [m[127] ||= U("span", null, "Wake phrase", -1), R(U("input", {
-							"onUpdate:modelValue": m[27] ||= (e) => I(J).autoForm.wake_phrase = e,
+					U("div", gf, [
+						U("label", _f, [g[131] ||= U("span", null, "Wake phrase", -1), R(U("input", {
+							"onUpdate:modelValue": g[28] ||= (e) => I(J).autoForm.wake_phrase = e,
 							type: "text"
 						}, null, 512), [[Qo, I(J).autoForm.wake_phrase]])]),
-						U("label", lf, [m[128] ||= U("span", null, "STT language", -1), R(U("input", {
-							"onUpdate:modelValue": m[28] ||= (e) => I(J).autoForm.language = e,
+						U("label", vf, [g[132] ||= U("span", null, "STT language", -1), R(U("input", {
+							"onUpdate:modelValue": g[29] ||= (e) => I(J).autoForm.language = e,
 							type: "text"
 						}, null, 512), [[Qo, I(J).autoForm.language]])]),
-						String(I(J).autoForm.language).toLowerCase().startsWith("en") ? (V(), H("label", uf, [
-							m[129] ||= U("span", null, "English accent emphasis", -1),
-							R(U("select", { "onUpdate:modelValue": m[29] ||= (e) => I(J).autoForm.english_accent = e }, [(V(!0), H(B, null, z(I(J).englishAccents, (e) => (V(), H("option", {
+						String(I(J).autoForm.language).toLowerCase().startsWith("en") ? (V(), H("label", yf, [
+							g[133] ||= U("span", null, "English accent emphasis", -1),
+							R(U("select", { "onUpdate:modelValue": g[30] ||= (e) => I(J).autoForm.english_accent = e }, [(V(!0), H(B, null, z(I(J).englishAccents, (e) => (V(), H("option", {
 								key: e.code,
 								value: e.code
-							}, k(e.label), 9, df))), 128))], 512), [[ts, I(J).autoForm.english_accent]]),
-							m[130] ||= U("small", null, "Used when Auto Training needs to regenerate English TTS.", -1)
+							}, k(e.label), 9, bf))), 128))], 512), [[ts, I(J).autoForm.english_accent]]),
+							g[134] ||= U("small", null, "Used when Auto Training needs to regenerate English TTS.", -1)
 						])) : K("", !0),
-						U("label", ff, [
-							m[131] ||= U("span", null, "STT engine", -1),
-							R(U("select", { "onUpdate:modelValue": m[30] ||= (e) => I(J).autoForm.stt_engine = e }, [(V(!0), H(B, null, z(I(Bs), (e) => (V(), H("option", {
+						U("label", xf, [
+							g[135] ||= U("span", null, "STT engine", -1),
+							R(U("select", { "onUpdate:modelValue": g[31] ||= (e) => I(J).autoForm.stt_engine = e }, [(V(!0), H(B, null, z(I(Bs), (e) => (V(), H("option", {
 								key: e.id || e.value,
 								value: e.id || e.value
-							}, k(e.label || e.name || e.id), 9, pf))), 128))], 512), [[ts, I(J).autoForm.stt_engine]]),
+							}, k(e.label || e.name || e.id), 9, Sf))), 128))], 512), [[ts, I(J).autoForm.stt_engine]]),
 							U("small", null, k(I(Bs).find((e) => (e.id || e.value) === I(J).autoForm.stt_engine)?.description || "Runs locally on this trainer."), 1)
 						]),
-						U("label", mf, [m[132] ||= U("span", null, "Minimum transcript characters", -1), R(U("input", {
-							"onUpdate:modelValue": m[31] ||= (e) => I(J).autoForm.minimum_transcript_chars = e,
+						U("label", Cf, [g[136] ||= U("span", null, "Minimum transcript characters", -1), R(U("input", {
+							"onUpdate:modelValue": g[32] ||= (e) => I(J).autoForm.minimum_transcript_chars = e,
 							min: "1",
 							max: "100",
 							type: "number"
@@ -5580,9 +5605,9 @@ var Nc = {
 						]])])
 					])
 				]),
-				U("section", hf, [
-					m[153] ||= U("header", { class: "panel-head" }, [U("div", { class: "number" }, "2"), U("div", null, [U("h3", null, "Training schedule"), U("p", null, "A run starts only after enough newly reviewed negatives accumulate.")])], -1),
-					U("div", gf, [U("label", _f, [m[135] ||= U("span", null, "Run training", -1), R(U("select", { "onUpdate:modelValue": m[32] ||= (e) => I(J).autoForm.schedule_hours = e }, [...m[134] ||= [
+				U("section", wf, [
+					g[157] ||= U("header", { class: "panel-head" }, [U("div", { class: "number" }, "2"), U("div", null, [U("h3", null, "Training schedule"), U("p", null, "A run starts only after enough newly reviewed negatives accumulate.")])], -1),
+					U("div", Tf, [U("label", Ef, [g[139] ||= U("span", null, "Run training", -1), R(U("select", { "onUpdate:modelValue": g[33] ||= (e) => I(J).autoForm.schedule_hours = e }, [...g[138] ||= [
 						U("option", { value: 0 }, "Manually only", -1),
 						U("option", { value: 6 }, "Every 6 hours", -1),
 						U("option", { value: 12 }, "Every 12 hours", -1),
@@ -5594,8 +5619,8 @@ var Nc = {
 						I(J).autoForm.schedule_hours,
 						void 0,
 						{ number: !0 }
-					]])]), U("label", vf, [m[136] ||= U("span", null, "Minimum new negatives", -1), R(U("input", {
-						"onUpdate:modelValue": m[33] ||= (e) => I(J).autoForm.minimum_new_negatives = e,
+					]])]), U("label", Df, [g[140] ||= U("span", null, "Minimum new negatives", -1), R(U("input", {
+						"onUpdate:modelValue": g[34] ||= (e) => I(J).autoForm.minimum_new_negatives = e,
 						min: "1",
 						max: "10000",
 						type: "number"
@@ -5605,455 +5630,481 @@ var Nc = {
 						void 0,
 						{ number: !0 }
 					]])])]),
-					U("div", yf, [
-						U("div", bf, [
+					U("div", Of, [
+						U("div", kf, [
 							U("button", {
 								type: "button",
 								class: O(["model-choice", { active: I(J).autoForm.train_microwakeword }]),
 								"aria-pressed": I(J).autoForm.train_microwakeword,
-								onClick: m[34] ||= (e) => I(J).autoForm.train_microwakeword = !I(J).autoForm.train_microwakeword
-							}, [...m[137] ||= [
+								onClick: g[35] ||= (e) => I(J).autoForm.train_microwakeword = !I(J).autoForm.train_microwakeword
+							}, [...g[141] ||= [
 								U("i", null, "MWW", -1),
 								U("span", null, [U("strong", null, "MicroWakeWord"), U("small", null, "Refresh the ESP32 and ESPHome model.")], -1),
 								U("b", null, "✓", -1)
-							]], 10, xf),
+							]], 10, Af),
 							U("button", {
 								type: "button",
 								class: O(["model-choice", { active: I(J).autoForm.train_openwakeword }]),
 								"aria-pressed": I(J).autoForm.train_openwakeword,
-								onClick: m[35] ||= (e) => I(J).autoForm.train_openwakeword = !I(J).autoForm.train_openwakeword
-							}, [...m[138] ||= [
+								onClick: g[36] ||= (e) => I(J).autoForm.train_openwakeword = !I(J).autoForm.train_openwakeword
+							}, [...g[142] ||= [
 								U("i", null, "OWW", -1),
 								U("span", null, [U("strong", null, "openWakeWord"), U("small", null, "Refresh the openWakeWord ONNX model.")], -1),
 								U("b", null, "✓", -1)
-							]], 10, Sf),
+							]], 10, jf),
 							U("button", {
 								type: "button",
-								class: O(["model-choice", { active: T.value }]),
-								"aria-pressed": T.value,
-								onClick: ue
-							}, [...m[139] ||= [
+								class: O(["model-choice", { active: E.value }]),
+								"aria-pressed": E.value,
+								onClick: pe
+							}, [...g[143] ||= [
 								U("i", null, "NWW", -1),
 								U("span", null, [U("strong", null, "NanoWakeWord"), U("small", null, "Refresh selected CNN and GRU models.")], -1),
 								U("b", null, "✓", -1)
-							]], 10, Cf)
+							]], 10, Mf)
 						]),
-						T.value ? (V(), H("div", wf, [U("div", Tf, [m[140] ||= U("div", null, [U("strong", null, "NanoWakeWord architectures"), U("small", null, "Select either architecture or retrain both.")], -1), U("span", null, k(I(J).autoForm.train_nanowakeword_cnn && I(J).autoForm.train_nanowakeword_gru ? "2 selected" : "1 selected"), 1)]), U("div", Ef, [U("button", {
+						E.value ? (V(), H("div", Nf, [U("div", Pf, [g[144] ||= U("div", null, [U("strong", null, "NanoWakeWord architectures"), U("small", null, "Select either architecture or retrain both.")], -1), U("span", null, k(I(J).autoForm.train_nanowakeword_cnn && I(J).autoForm.train_nanowakeword_gru ? "2 selected" : "1 selected"), 1)]), U("div", Ff, [U("button", {
 							type: "button",
 							class: O(["architecture-choice", { active: I(J).autoForm.train_nanowakeword_cnn }]),
 							"aria-pressed": I(J).autoForm.train_nanowakeword_cnn,
-							onClick: m[36] ||= (e) => I(J).autoForm.train_nanowakeword_cnn = !I(J).autoForm.train_nanowakeword_cnn
-						}, [...m[141] ||= [
+							onClick: g[37] ||= (e) => I(J).autoForm.train_nanowakeword_cnn = !I(J).autoForm.train_nanowakeword_cnn
+						}, [...g[145] ||= [
 							U("i", null, "CNN", -1),
 							U("span", null, [U("strong", null, "CNN"), U("small", null, "Recommended default with stronger recall.")], -1),
 							U("b", null, "✓", -1)
-						]], 10, Df), U("button", {
+						]], 10, If), U("button", {
 							type: "button",
 							class: O(["architecture-choice", { active: I(J).autoForm.train_nanowakeword_gru }]),
 							"aria-pressed": I(J).autoForm.train_nanowakeword_gru,
-							onClick: m[37] ||= (e) => I(J).autoForm.train_nanowakeword_gru = !I(J).autoForm.train_nanowakeword_gru
-						}, [...m[142] ||= [
+							onClick: g[38] ||= (e) => I(J).autoForm.train_nanowakeword_gru = !I(J).autoForm.train_nanowakeword_gru
+						}, [...g[146] ||= [
 							U("i", null, "GRU", -1),
 							U("span", null, [U("strong", null, "GRU"), U("small", null, "Recurrent model tuned for fewer false triggers.")], -1),
 							U("b", null, "✓", -1)
-						]], 10, Of)])])) : K("", !0),
-						E.value.length ? (V(), H("section", kf, [
-							U("header", Af, [
-								m[143] ||= U("div", { class: "hard-negative-icon" }, "−", -1),
-								m[144] ||= U("div", null, [
+						]], 10, Lf)])])) : K("", !0),
+						ae.value.length ? (V(), H("section", Rf, [
+							U("header", zf, [
+								g[147] ||= U("div", { class: "hard-negative-icon" }, "−", -1),
+								g[148] ||= U("div", null, [
 									U("span", { class: "eyebrow" }, "Optional precision tuning"),
 									U("strong", null, "Hard negative training"),
 									U("small", null, "Keep near-miss protection consistent whenever Auto Training refreshes a model.")
 								], -1),
-								U("b", null, k(de(I(J).autoForm.generated_negative_phrases) ? `${de(I(J).autoForm.generated_negative_phrases)} phrase${de(I(J).autoForm.generated_negative_phrases) === 1 ? "" : "s"}` : "Optional"), 1)
+								U("b", null, k(me(I(J).autoForm.generated_negative_phrases) ? `${me(I(J).autoForm.generated_negative_phrases)} phrase${me(I(J).autoForm.generated_negative_phrases) === 1 ? "" : "s"}` : "Optional"), 1)
 							]),
-							U("div", jf, [m[145] ||= U("span", null, "Applied to", -1), (V(), H(B, null, z([
+							U("div", Bf, [g[149] ||= U("span", null, "Applied to", -1), (V(), H(B, null, z([
 								"MWW",
 								"OWW",
 								"NWW"
 							], (e) => U("i", {
 								key: e,
-								class: O({ active: E.value.includes(e) })
+								class: O({ active: ae.value.includes(e) })
 							}, k(e), 3)), 64))]),
-							U("label", Mf, [
-								m[146] ||= U("span", null, "Phrases to reject", -1),
+							U("label", Vf, [
+								g[150] ||= U("span", null, "Phrases to reject", -1),
 								R(U("textarea", {
-									"onUpdate:modelValue": m[38] ||= (e) => I(J).autoForm.generated_negative_phrases = e,
+									"onUpdate:modelValue": g[39] ||= (e) => I(J).autoForm.generated_negative_phrases = e,
 									rows: "4",
 									placeholder: "hey later\nhey waiter\nokay tater"
 								}, null, 512), [[Qo, I(J).autoForm.generated_negative_phrases]]),
-								m[147] ||= U("small", null, "One phrase per line. Saved with the schedule and synthesized for every selected model.", -1)
+								g[151] ||= U("small", null, "One phrase per line. Saved with the schedule and synthesized for every selected model.", -1)
 							]),
-							m[148] ||= U("footer", null, [U("span", null, "Reviewed false wakes still receive the strongest model weight."), U("strong", null, "The actual wake phrase is ignored automatically.")], -1)
+							g[152] ||= U("footer", null, [U("span", null, "Reviewed false wakes still receive the strongest model weight."), U("strong", null, "The actual wake phrase is ignored automatically.")], -1)
 						])) : K("", !0)
 					]),
-					!I(J).training.running && I(J).training.summary?.models?.length ? (V(), H("section", Nf, [U("header", null, [
+					!I(J).training.running && I(J).training.summary?.models?.length ? (V(), H("section", Hf, [U("header", null, [
 						U("div", { class: O(["summary-mark", I(J).training.summary.tone]) }, k(I(J).training.summary.tone === "success" ? "✓" : I(J).training.summary.tone === "error" ? "×" : "!"), 3),
 						U("div", null, [
-							m[149] ||= U("span", { class: "eyebrow" }, "Last completed run", -1),
+							g[153] ||= U("span", { class: "eyebrow" }, "Last completed run", -1),
 							U("h4", null, k(I(J).training.summary.wake_word), 1),
-							U("p", null, [G(k(I(J).training.summary.message), 1), I(J).training.summary.completed_at ? (V(), H(B, { key: 0 }, [G(" · " + k(I(Oc)(I(J).training.summary.completed_at)), 1)], 64)) : K("", !0)])
+							U("p", null, [G(k(I(J).training.summary.message), 1), I(J).training.summary.completed_at ? (V(), H(B, { key: 0 }, [G(" · " + k(I(Mc)(I(J).training.summary.completed_at)), 1)], 64)) : K("", !0)])
 						]),
 						U("span", { class: O(["pill", I(J).training.summary.tone]) }, k(I(J).training.summary.overall), 3)
-					]), U("div", Pf, [(V(!0), H(B, null, z(I(J).training.summary.models, (e) => (V(), H("article", {
+					]), U("div", Uf, [(V(!0), H(B, null, z(I(J).training.summary.models, (e) => (V(), H("article", {
 						key: `auto-${e.id}`,
 						class: O(e.tone)
 					}, [
 						U("header", null, [U("div", null, [U("span", null, k(e.id.replaceAll("_", " ")), 1), U("strong", null, k(e.label), 1)]), U("b", null, k(e.rating), 1)]),
 						U("p", null, k(e.message), 1),
-						e.metrics?.length ? (V(), H("div", Ff, [(V(!0), H(B, null, z(e.metrics, (e) => (V(), H("span", { key: `${e.label}-${e.value}` }, [U("small", null, k(e.label), 1), U("strong", null, k(e.value), 1)]))), 128))])) : K("", !0)
+						e.metrics?.length ? (V(), H("div", Wf, [(V(!0), H(B, null, z(e.metrics, (e) => (V(), H("span", { key: `${e.label}-${e.value}` }, [U("small", null, k(e.label), 1), U("strong", null, k(e.value), 1)]))), 128))])) : K("", !0)
 					], 2))), 128))])])) : K("", !0),
-					U("div", If, [
-						U("article", null, [m[150] ||= U("span", null, "Pending negatives", -1), U("strong", null, k(Number(p.value.pending_negative_count || 0)), 1)]),
-						U("article", null, [m[151] ||= U("span", null, "Next check", -1), U("strong", Lf, k(p.value.next_run_at ? I(Oc)(p.value.next_run_at) : "Manual"), 1)]),
-						U("article", null, [m[152] ||= U("span", null, "Last training", -1), U("strong", Rf, k(p.value.last_train_finished_at ? I(Oc)(p.value.last_train_finished_at) : "Never"), 1)])
+					U("div", Gf, [
+						U("article", null, [g[154] ||= U("span", null, "Pending negatives", -1), U("strong", null, k(Number(h.value.pending_negative_count || 0)), 1)]),
+						U("article", null, [g[155] ||= U("span", null, "Next check", -1), U("strong", Kf, k(h.value.next_run_at ? I(Mc)(h.value.next_run_at) : "Manual"), 1)]),
+						U("article", null, [g[156] ||= U("span", null, "Last training", -1), U("strong", qf, k(h.value.last_train_finished_at ? I(Mc)(h.value.last_train_finished_at) : "Never"), 1)])
 					])
 				]),
-				U("section", zf, [
-					m[157] ||= U("header", { class: "panel-head" }, [U("div", { class: "number" }, "3"), U("div", null, [
+				U("section", Jf, [
+					g[161] ||= U("header", { class: "panel-head" }, [U("div", { class: "number" }, "3"), U("div", null, [
 						U("span", { class: "eyebrow" }, "Optional · Model updates"),
 						U("h3", null, "Auto-training link"),
 						U("p", null, "Automatically apply newly trained wake models. Satellite audio uploads do not need this link.")
 					])], -1),
-					U("div", Bf, [U("label", Vf, [
-						m[154] ||= U("span", null, "Trainer public URL", -1),
+					U("div", Yf, [U("label", Xf, [
+						g[158] ||= U("span", null, "Trainer public URL", -1),
 						R(U("input", {
-							"onUpdate:modelValue": m[39] ||= (e) => I(J).autoForm.advertised_base_url = e,
+							"onUpdate:modelValue": g[40] ||= (e) => I(J).autoForm.advertised_base_url = e,
 							type: "text",
 							placeholder: "Auto-detect LAN address"
 						}, null, 512), [[Qo, I(J).autoForm.advertised_base_url]]),
 						U("small", null, k(I(J).autoForm.advertised_base_url ? `Configured: ${I(J).autoForm.advertised_base_url}` : `Detected: ${I(J).auto.advertised_base_url || "unavailable"}`), 1)
-					]), U("label", Hf, [m[155] ||= U("span", null, "Tater URL", -1), R(U("input", {
-						"onUpdate:modelValue": m[40] ||= (e) => I(J).autoForm.tater_url = e,
+					]), U("label", Zf, [g[159] ||= U("span", null, "Tater URL", -1), R(U("input", {
+						"onUpdate:modelValue": g[41] ||= (e) => I(J).autoForm.tater_url = e,
 						type: "text"
 					}, null, 512), [[Qo, I(J).autoForm.tater_url]])])]),
-					U("div", Uf, [
+					U("div", Qf, [
 						U("span", { class: O(["pill", I(zs) ? "success" : ""]) }, k(I(zs) ? `Linked${I(J).auto.trainer_link?.tater_name ? ` · ${I(J).auto.trainer_link.tater_name}` : ""}` : "Not linked · optional"), 3),
 						U("button", {
 							type: "button",
 							class: "button primary",
 							disabled: I(Y)("auto"),
-							onClick: pe
-						}, k(I(zs) ? "Relink Tater" : "Link Tater"), 9, Wf),
+							onClick: he
+						}, k(I(zs) ? "Relink Tater" : "Link Tater"), 9, $f),
 						I(zs) ? (V(), H("button", {
 							key: 0,
 							type: "button",
 							class: "button danger",
 							disabled: I(Y)("auto"),
-							onClick: m[41] ||= (...e) => I(lc) && I(lc)(...e)
-						}, "Unlink", 8, Gf)) : K("", !0)
+							onClick: g[42] ||= (...e) => I(lc) && I(lc)(...e)
+						}, "Unlink", 8, ep)) : K("", !0)
 					]),
-					U("div", Kf, [U("label", null, [R(U("input", {
-						"onUpdate:modelValue": m[42] ||= (e) => I(J).autoForm.notify_satellites = e,
+					U("div", tp, [U("label", null, [R(U("input", {
+						"onUpdate:modelValue": g[43] ||= (e) => I(J).autoForm.notify_satellites = e,
 						type: "checkbox"
-					}, null, 512), [[$o, I(J).autoForm.notify_satellites]]), m[156] ||= U("span", null, [U("strong", null, "Activate after successful training"), U("small", null, "Tater applies the new word globally.")], -1)])])
+					}, null, 512), [[$o, I(J).autoForm.notify_satellites]]), g[160] ||= U("span", null, [U("strong", null, "Activate after successful training"), U("small", null, "Tater applies the new word globally.")], -1)])])
 				]),
-				U("section", qf, [U("div", Jf, [
+				U("section", np, [U("div", rp, [
 					U("button", {
 						type: "button",
 						class: "button primary",
 						disabled: I(Y)("auto"),
-						onClick: m[43] ||= (...e) => I(oc) && I(oc)(...e)
-					}, "Save Auto Training", 8, Yf),
+						onClick: g[44] ||= (...e) => I(oc) && I(oc)(...e)
+					}, "Save Auto Training", 8, ip),
 					U("button", {
 						type: "button",
 						disabled: I(Y)("auto"),
-						onClick: m[44] ||= (e) => I(sc)("review_now")
-					}, "Review inbox now", 8, Xf),
+						onClick: g[45] ||= (e) => I(sc)("review_now")
+					}, "Review inbox now", 8, ap),
 					U("button", {
 						type: "button",
 						disabled: I(Y)("auto") || I(J).training.running,
-						onClick: m[45] ||= (e) => I(sc)("train_now")
-					}, "Train now", 8, Zf),
+						onClick: g[46] ||= (e) => I(sc)("train_now")
+					}, "Train now", 8, op),
 					U("button", {
 						type: "button",
 						disabled: I(Y)("auto") || !I(zs),
-						onClick: m[46] ||= (e) => I(sc)("notify_now")
-					}, "Publish current word", 8, Qf)
-				]), U("p", $f, k(h.value), 1)])
+						onClick: g[47] ||= (e) => I(sc)("notify_now")
+					}, "Publish current word", 8, sp)
+				]), U("p", cp, k(_.value), 1)])
 			], 64)) : I(J).activeView === "captured" ? (V(), H(B, { key: 7 }, [
-				U("section", ep, [m[158] ||= U("div", null, [
+				U("section", lp, [g[162] ||= U("div", null, [
 					U("span", { class: "eyebrow" }, "Capture review"),
 					U("h2", null, "Captured Audio"),
 					U("p", null, "Listen to clips from your satellites and turn every real-world event into a better model.")
 				], -1), U("span", { class: O(["pill hero-pill", I(J).captured.captured_count ? "warning" : ""]) }, k(I(J).captured.captured_count ? `${I(J).captured.captured_count} waiting` : "Inbox idle"), 3)]),
-				U("section", tp, [U("header", np, [
-					m[159] ||= U("div", { class: "number" }, "1", -1),
-					m[160] ||= U("div", null, [U("h3", null, "Review queue"), U("p", null, "Approve good phrases, keep false positives as negatives, or discard noise.")], -1),
+				U("section", up, [U("header", dp, [
+					g[163] ||= U("div", { class: "number" }, "1", -1),
+					g[164] ||= U("div", null, [U("h3", null, "Review queue"), U("p", null, "Approve good phrases, keep false positives as negatives, or discard noise.")], -1),
 					U("button", {
 						type: "button",
 						disabled: I(Y)("captured"),
-						onClick: m[47] ||= (e) => I(Xs)()
-					}, k(I(Y)("captured") ? "Refreshing…" : "Refresh inbox"), 9, rp)
-				]), U("div", ip, [
-					U("article", null, [m[161] ||= U("span", null, "Inbox", -1), U("strong", null, k(I(J).captured.captured_count), 1)]),
-					U("article", null, [m[162] ||= U("span", null, "All-word negatives", -1), U("strong", null, k(I(J).captured.negative_count), 1)]),
-					U("article", null, [m[163] ||= U("span", null, "All-word positives", -1), U("strong", null, k(I(J).captured.personal_count), 1)])
+						onClick: g[48] ||= (e) => I(Xs)()
+					}, k(I(Y)("captured") ? "Refreshing…" : "Refresh inbox"), 9, fp)
+				]), U("div", pp, [
+					U("article", null, [g[165] ||= U("span", null, "Inbox", -1), U("strong", null, k(I(J).captured.captured_count), 1)]),
+					U("article", null, [g[166] ||= U("span", null, "All-word negatives", -1), U("strong", null, k(I(J).captured.negative_count), 1)]),
+					U("article", null, [g[167] ||= U("span", null, "All-word positives", -1), U("strong", null, k(I(J).captured.personal_count), 1)])
 				])]),
-				U("section", ap, [m[168] ||= U("header", { class: "panel-head" }, [U("div", { class: "number" }, "2"), U("div", null, [U("h3", null, "Listen + sort"), U("p", null, "Metadata remains visible so borderline detections are easy to understand.")])], -1), I(J).captured.items?.length ? (V(), H("div", sp, [(V(!0), H(B, null, z(I(J).captured.items, (e) => (V(), H("article", {
+				U("section", mp, [g[172] ||= U("header", { class: "panel-head" }, [U("div", { class: "number" }, "2"), U("div", null, [U("h3", null, "Listen + sort"), U("p", null, "Metadata remains visible so borderline detections are easy to understand.")])], -1), I(J).captured.items?.length ? (V(), H("div", gp, [(V(!0), H(B, null, z(I(J).captured.items, (e) => (V(), H("article", {
 					key: e.capture_id || e.saved_as,
 					class: "audio-card"
 				}, [
-					U("header", null, [U("div", null, [U("strong", null, k(e.original_name || e.saved_as), 1), U("small", null, k(I(Oc)(e.captured_at || e.received_at)) + " " + k(e.message || ""), 1)]), U("span", { class: O(["pill", I(jc)(e).tone]) }, k(I(jc)(e).label), 3)]),
-					ge(e).length ? (V(), H("div", cp, [(V(!0), H(B, null, z(ge(e), (e) => (V(), H("span", { key: e }, k(e), 1))), 128))])) : K("", !0),
-					U("div", { class: O(["capture-assignment", { unassigned: !e.review_wake_word }]) }, [U("label", null, [m[165] ||= U("span", null, "Train this clip for", -1), R(U("select", { "onUpdate:modelValue": (t) => e.review_wake_word = t }, [m[164] ||= U("option", { value: "" }, "Choose a saved wake word…", -1), (V(!0), H(B, null, z(I(J).wakeWordLibrary, (e) => (V(), H("option", {
+					U("header", null, [U("div", null, [U("strong", null, k(e.original_name || e.saved_as), 1), U("small", null, k(I(Mc)(e.captured_at || e.received_at)) + " " + k(e.message || ""), 1)]), U("span", { class: O(["pill", I(Fc)(e).tone]) }, k(I(Fc)(e).label), 3)]),
+					ve(e).length ? (V(), H("div", _p, [(V(!0), H(B, null, z(ve(e), (e) => (V(), H("span", { key: e }, k(e), 1))), 128))])) : K("", !0),
+					U("div", { class: O(["capture-assignment", { unassigned: !e.review_wake_word }]) }, [U("label", null, [g[169] ||= U("span", null, "Train this clip for", -1), R(U("select", { "onUpdate:modelValue": (t) => e.review_wake_word = t }, [g[168] ||= U("option", { value: "" }, "Choose a saved wake word…", -1), (V(!0), H(B, null, z(I(J).wakeWordLibrary, (e) => (V(), H("option", {
 						key: e.safe_word,
 						value: e.safe_word
-					}, k(e.phrase) + " · " + k(e.safe_word), 9, up))), 128))], 8, lp), [[ts, e.review_wake_word]])]), U("span", { class: O(["pill", e.review_wake_word ? "success" : "warning"]) }, k(e.review_wake_word ? `Routed to ${e.review_wake_word}` : "Unassigned"), 3)], 2),
-					e.transcript ? (V(), H("div", dp, [m[166] ||= U("b", null, "STT", -1), G(" " + k(e.transcript), 1)])) : K("", !0),
-					e.auto_review_guided_transcript ? (V(), H("div", fp, [m[167] ||= U("b", null, "Guided wake check", -1), G(" " + k(e.auto_review_guided_transcript), 1)])) : K("", !0),
+					}, k(e.phrase) + " · " + k(e.safe_word), 9, yp))), 128))], 8, vp), [[ts, e.review_wake_word]])]), U("span", { class: O(["pill", e.review_wake_word ? "success" : "warning"]) }, k(e.review_wake_word ? `Routed to ${e.review_wake_word}` : "Unassigned"), 3)], 2),
+					e.transcript ? (V(), H("div", bp, [g[170] ||= U("b", null, "STT", -1), G(" " + k(e.transcript), 1)])) : K("", !0),
+					e.auto_review_guided_transcript ? (V(), H("div", xp, [g[171] ||= U("b", null, "Guided wake check", -1), G(" " + k(e.auto_review_guided_transcript), 1)])) : K("", !0),
 					U("audio", {
 						controls: "",
 						preload: "none",
-						src: I(Mc)(e, "captured")
-					}, null, 8, pp),
-					U("footer", null, [U("span", null, k(e.saved_as) + " · " + k(I(Ac)(e.final_format)), 1), U("div", null, [
+						src: I(Ic)(e, "captured")
+					}, null, 8, Sp),
+					U("footer", null, [U("span", null, k(e.saved_as) + " · " + k(I(Pc)(e.final_format)), 1), U("div", null, [
 						U("button", {
 							type: "button",
 							disabled: I(Y)("review") || !e.review_wake_word,
 							onClick: (t) => I(ec)(e, "approve_personal")
-						}, "Add positive", 8, mp),
+						}, "Add positive", 8, Cp),
 						U("button", {
 							type: "button",
 							disabled: I(Y)("review") || !e.review_wake_word,
 							onClick: (t) => I(ec)(e, "mark_negative")
-						}, "Mark negative", 8, hp),
+						}, "Mark negative", 8, wp),
 						U("button", {
 							type: "button",
 							class: "button danger ghost",
 							disabled: I(Y)("review"),
 							onClick: (t) => I(ec)(e, "discard")
-						}, "Discard", 8, gp)
+						}, "Discard", 8, Tp)
 					])])
-				]))), 128))])) : (V(), H("div", op, "No captured audio yet. Clips sent by satellites will appear here."))])
+				]))), 128))])) : (V(), H("div", hp, "No captured audio yet. Clips sent by satellites will appear here."))])
 			], 64)) : I(J).activeView === "samples" || I(J).activeView === "trainer" && I(J).wizardStep === 1 ? (V(), H(B, { key: 8 }, [
-				I(J).activeView === "samples" ? (V(), H("section", _p, [m[169] ||= U("div", null, [
+				I(J).activeView === "samples" ? (V(), H("section", Ep, [g[173] ||= U("div", null, [
 					U("span", { class: "eyebrow" }, "Sample library"),
 					U("h2", null, "Current Training Samples"),
 					U("p", null, "Audit positives and negatives, trim recordings precisely, and import seed audio.")
-				], -1), U("span", vp, k(I(Ns) + I(Ps)) + " total", 1)])) : K("", !0),
-				U("section", yp, [
-					U("header", bp, [
-						m[172] ||= U("div", { class: "number" }, "1", -1),
-						m[173] ||= U("div", null, [U("h3", null, "Saved samples"), U("p", null, "Personal clips are positives. Negative clips are false wakes and hard negatives.")], -1),
-						U("div", xp, [U("button", {
+				], -1), U("span", Dp, k(I(Ns) + I(Ps)) + " total", 1)])) : K("", !0),
+				U("section", Op, [
+					U("header", kp, [
+						g[176] ||= U("div", { class: "number" }, "1", -1),
+						g[177] ||= U("div", null, [U("h3", null, "Saved samples"), U("p", null, "Personal clips are positives. Negative clips are false wakes and hard negatives.")], -1),
+						U("div", Ap, [U("button", {
 							type: "button",
 							class: O({ active: I(J).sampleBucket === "personal" }),
-							onClick: m[48] ||= (e) => D("personal")
-						}, [m[170] ||= G("Personal ", -1), U("b", null, k(I(Ns)), 1)], 2), U("button", {
+							onClick: g[49] ||= (e) => le("personal")
+						}, [g[174] ||= G("Personal ", -1), U("b", null, k(I(Ns)), 1)], 2), U("button", {
 							type: "button",
 							class: O({ active: I(J).sampleBucket === "negative" }),
-							onClick: m[49] ||= (e) => D("negative")
-						}, [m[171] ||= G("Negative ", -1), U("b", null, k(I(Ps)), 1)], 2)])
+							onClick: g[50] ||= (e) => le("negative")
+						}, [g[175] ||= G("Negative ", -1), U("b", null, k(I(Ps)), 1)], 2)])
 					]),
-					U("div", Sp, [
+					U("div", jp, [
 						U("button", {
 							type: "button",
 							disabled: I(Y)("samples"),
-							onClick: m[50] ||= (e) => I(Ys)()
-						}, "Refresh", 8, Cp),
+							onClick: g[51] ||= (e) => I(Ys)()
+						}, "Refresh", 8, Mp),
 						U("button", {
 							type: "button",
 							class: "button danger ghost",
 							disabled: I(Y)("review") || I(Ns) === 0,
-							onClick: m[51] ||= (e) => I(rc)("personal")
-						}, "Clear positives", 8, wp),
+							onClick: g[52] ||= (e) => I(rc)("personal")
+						}, "Clear positives", 8, Np),
 						U("button", {
 							type: "button",
 							class: "button danger ghost",
 							disabled: I(Y)("review") || I(Ps) === 0,
-							onClick: m[52] ||= (e) => I(rc)("negative")
-						}, "Clear negatives", 8, Tp)
+							onClick: g[53] ||= (e) => I(rc)("negative")
+						}, "Clear negatives", 8, Pp)
 					]),
-					I(Rs).length ? (V(), H("div", Dp, [(V(!0), H(B, null, z(d.value, (e) => (V(), H("article", {
+					I(Rs).length ? (V(), H("div", Ip, [(V(!0), H(B, null, z(p.value, (e) => (V(), H("article", {
 						key: e.saved_as,
 						class: "audio-card"
 					}, [
-						U("header", null, [U("div", null, [U("strong", null, k(e.saved_as), 1), U("small", null, k(_e(e)), 1)]), U("div", Op, [e.trimmed ? (V(), H("span", kp, "Trimmed")) : K("", !0), U("span", { class: O(["pill", I(J).sampleBucket === "personal" ? "success" : "error"]) }, k(I(J).sampleBucket === "personal" ? "Positive" : "Negative"), 3)])]),
-						e.transcript ? (V(), H("div", Ap, [m[174] ||= U("b", null, "STT", -1), G(" " + k(e.transcript), 1)])) : K("", !0),
-						e.auto_review_guided_transcript ? (V(), H("div", jp, [m[175] ||= U("b", null, "Guided wake check", -1), G(" " + k(e.auto_review_guided_transcript), 1)])) : K("", !0),
+						U("header", null, [U("div", null, [U("strong", null, k(e.saved_as), 1), U("small", null, k(ye(e)), 1)]), U("div", Lp, [e.trimmed ? (V(), H("span", Rp, "Trimmed")) : K("", !0), U("span", { class: O(["pill", I(J).sampleBucket === "personal" ? "success" : "error"]) }, k(I(J).sampleBucket === "personal" ? "Positive" : "Negative"), 3)])]),
+						e.transcript ? (V(), H("div", zp, [g[178] ||= U("b", null, "STT", -1), G(" " + k(e.transcript), 1)])) : K("", !0),
+						e.auto_review_guided_transcript ? (V(), H("div", Bp, [g[179] ||= U("b", null, "Guided wake check", -1), G(" " + k(e.auto_review_guided_transcript), 1)])) : K("", !0),
 						U("audio", {
 							controls: "",
 							preload: "none",
-							src: I(Mc)(e, I(J).sampleBucket)
-						}, null, 8, Mp),
-						U("footer", null, [U("span", null, k(I(Ac)(e.final_format)), 1), U("div", null, [
+							src: I(Ic)(e, I(J).sampleBucket)
+						}, null, 8, Vp),
+						U("footer", null, [U("span", null, k(I(Pc)(e.final_format)), 1), U("div", null, [
 							U("button", {
 								type: "button",
-								onClick: (t) => ce(e, I(J).sampleBucket)
-							}, "Trim", 8, Np),
+								onClick: (t) => ue(e, I(J).sampleBucket)
+							}, "Trim", 8, Hp),
 							e.trimmed ? (V(), H("button", {
 								key: 0,
 								type: "button",
 								onClick: (t) => I(nc)(e, I(J).sampleBucket)
-							}, "Revert", 8, Pp)) : K("", !0),
+							}, "Revert", 8, Up)) : K("", !0),
 							U("button", {
 								type: "button",
 								class: "button danger ghost",
 								disabled: I(Y)("review"),
 								onClick: (t) => I(tc)(e, I(J).sampleBucket)
-							}, "Remove", 8, Fp)
+							}, "Remove", 8, Wp)
 						])])
-					]))), 128))])) : (V(), H("div", Ep, "No " + k(I(J).sampleBucket) + " samples saved yet.", 1)),
-					f.value > 1 ? (V(), H("div", Ip, [
+					]))), 128))])) : (V(), H("div", Fp, "No " + k(I(J).sampleBucket) + " samples saved yet.", 1)),
+					m.value > 1 ? (V(), H("div", Gp, [
 						U("button", {
 							type: "button",
 							disabled: I(J).samplePage[I(J).sampleBucket] === 0,
-							onClick: m[53] ||= (e) => I(J).samplePage[I(J).sampleBucket]--
-						}, "Previous", 8, Lp),
-						U("span", null, "Page " + k(I(J).samplePage[I(J).sampleBucket] + 1) + " of " + k(f.value), 1),
+							onClick: g[54] ||= (e) => I(J).samplePage[I(J).sampleBucket]--
+						}, "Previous", 8, Kp),
+						U("span", null, "Page " + k(I(J).samplePage[I(J).sampleBucket] + 1) + " of " + k(m.value), 1),
 						U("button", {
 							type: "button",
-							disabled: I(J).samplePage[I(J).sampleBucket] >= f.value - 1,
-							onClick: m[54] ||= (e) => I(J).samplePage[I(J).sampleBucket]++
-						}, "Next", 8, Rp)
+							disabled: I(J).samplePage[I(J).sampleBucket] >= m.value - 1,
+							onClick: g[55] ||= (e) => I(J).samplePage[I(J).sampleBucket]++
+						}, "Next", 8, qp)
 					])) : K("", !0)
 				]),
-				U("section", zp, [
-					m[177] ||= U("header", { class: "panel-head" }, [U("div", { class: "number" }, "2"), U("div", null, [U("h3", null, "Manual sample import"), U("p", null, "Optional seed recordings are normalized to the trainer’s required WAV format.")])], -1),
-					U("label", Bp, [
+				U("section", Jp, [
+					g[181] ||= U("header", { class: "panel-head" }, [U("div", { class: "number" }, "2"), U("div", null, [U("h3", null, "Manual sample import"), U("p", null, "Optional seed recordings are normalized to the trainer’s required WAV format.")])], -1),
+					U("label", Yp, [
 						U("input", {
 							ref_key: "uploadInput",
 							ref: t,
 							type: "file",
 							multiple: "",
 							accept: "audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aac,.webm,.opus",
-							onChange: m[55] ||= (...e) => I(Zs) && I(Zs)(...e)
+							onChange: g[56] ||= (...e) => I(Zs) && I(Zs)(...e)
 						}, null, 544),
-						m[176] ||= U("span", null, [U("strong", null, "Choose one or many audio files"), U("small", null, "WAV, MP3, M4A, FLAC, OGG, AAC, OPUS, and WEBM")], -1),
+						g[180] ||= U("span", null, [U("strong", null, "Choose one or many audio files"), U("small", null, "WAV, MP3, M4A, FLAC, OGG, AAC, OPUS, and WEBM")], -1),
 						U("b", null, k(I(J).selectedFiles.length ? `${I(J).selectedFiles.length} selected` : "Browse"), 1)
 					]),
 					U("button", {
 						type: "button",
 						class: "button primary",
 						disabled: !I(J).session.safe_word || !I(J).selectedFiles.length || I(Y)("upload"),
-						onClick: m[56] ||= (e) => I($s)(t.value)
-					}, k(I(Y)("upload") ? "Uploading…" : "Upload selected samples"), 9, Vp),
-					U("div", Hp, [
+						onClick: g[57] ||= (e) => I($s)(t.value)
+					}, k(I(Y)("upload") ? "Uploading…" : "Upload selected samples"), 9, Xp),
+					U("div", Zp, [
 						U("div", null, [U("strong", null, k(I(J).uploadLabel), 1), U("span", null, k(I(J).uploadProgress) + "%", 1)]),
-						U("div", Up, [U("i", { style: fe({ width: `${I(J).uploadProgress}%` }) }, null, 4)]),
+						U("div", Qp, [U("i", { style: fe({ width: `${I(J).uploadProgress}%` }) }, null, 4)]),
 						U("small", null, k(I(J).uploadDetail), 1)
 					])
 				]),
-				I(J).activeView === "trainer" ? (V(), H("div", Wp, [U("button", {
+				I(J).activeView === "trainer" ? (V(), H("div", $p, [U("button", {
 					type: "button",
-					onClick: m[57] ||= (e) => I(J).wizardStep = 0
+					onClick: g[58] ||= (e) => I(J).wizardStep = 0
 				}, "Back to phrase"), U("button", {
 					type: "button",
 					class: "primary",
-					onClick: m[58] ||= (e) => I(J).wizardStep = 2
-				}, [m[178] ||= G("Continue to models", -1), W($, { name: "next" })])])) : K("", !0)
+					onClick: g[59] ||= (e) => I(J).wizardStep = 2
+				}, [g[182] ||= G("Continue to models", -1), W($, { name: "next" })])])) : K("", !0)
 			], 64)) : I(J).activeView === "data" ? (V(), H(B, { key: 9 }, [
-				U("section", Gp, [m[179] ||= U("div", null, [
+				U("section", em, [g[183] ||= U("div", null, [
 					U("span", { class: "eyebrow" }, "Local storage"),
 					U("h2", null, "Data Management"),
 					U("p", null, "See exactly what the trainer has downloaded, generated, recorded, and produced.")
-				], -1), U("span", Kp, k(I(kc)(I(J).managedData.total_size_bytes)) + " total", 1)]),
-				(V(), H("section", qp, [
-					U("header", Jp, [
-						m[180] ||= U("div", { class: "number storage-icon" }, "↗", -1),
-						m[181] ||= U("div", null, [U("h3", null, "Data folder"), U("p", null, "Put recordings, datasets, model downloads, caches, training environments, and results on any Mac-compatible drive.")], -1),
+				], -1), U("span", tm, k(I(Nc)(I(J).managedData.total_size_bytes)) + " total", 1)]),
+				(V(), H("section", nm, [
+					U("header", rm, [
+						g[184] ||= U("div", { class: "number storage-icon" }, "↗", -1),
+						g[185] ||= U("div", null, [U("h3", null, "Data folder"), U("p", null, "Put recordings, datasets, model downloads, caches, training environments, and results on any Mac-compatible drive.")], -1),
 						I(Ds) ? (V(), H("button", {
 							key: 0,
 							type: "button",
 							disabled: I(J).training.running || I(Y)("data") || I(Y)("data-delete"),
-							onClick: m[59] ||= (...e) => I(hc) && I(hc)(...e)
-						}, "Change Folder…", 8, Yp)) : K("", !0)
+							onClick: g[60] ||= (...e) => I(hc) && I(hc)(...e)
+						}, "Change Folder…", 8, im)) : K("", !0)
 					]),
-					U("div", Xp, [U("div", null, [m[182] ||= U("span", null, "Current location", -1), U("code", null, k(I(J).managedData.data_directory || "Loading…"), 1)]), I(Ds) ? (V(), H("span", Zp, "Mac app")) : (V(), H("span", Qp, "Open the Mac app to change"))]),
-					m[183] ||= U("p", { class: "storage-hint" }, "Changing this folder safely stops the local trainer, copies and verifies the data, then restarts it. Keep an external drive connected whenever you use the trainer.", -1),
-					I(J).training.running ? (V(), H("p", $p, "Stop the active training session before changing the data folder.")) : K("", !0)
+					U("div", am, [U("div", null, [g[186] ||= U("span", null, "Current location", -1), U("code", null, k(I(J).managedData.data_directory || "Loading…"), 1)]), I(Ds) ? (V(), H("span", om, "Mac app")) : (V(), H("span", sm, "Open the Mac app to change"))]),
+					g[187] ||= U("p", { class: "storage-hint" }, "Changing this folder safely stops the local trainer, copies and verifies the data, then restarts it. Keep an external drive connected whenever you use the trainer.", -1),
+					I(J).training.running ? (V(), H("p", cm, "Stop the active training session before changing the data folder.")) : K("", !0)
 				])),
-				U("section", em, [
-					U("header", tm, [
-						m[184] ||= U("div", { class: "number" }, "i", -1),
-						m[185] ||= U("div", null, [U("h3", null, "Trainer storage"), U("p", null, "Deleting an item is permanent. Required downloads and generated caches will be rebuilt the next time training needs them.")], -1),
+				U("section", lm, [
+					U("header", um, [
+						g[188] ||= U("div", { class: "number" }, "i", -1),
+						g[189] ||= U("div", null, [U("h3", null, "Trainer storage"), U("p", null, "Deleting an item is permanent. Required downloads and generated caches will be rebuilt the next time training needs them.")], -1),
 						U("button", {
 							type: "button",
 							disabled: I(Y)("data") || I(Y)("data-delete"),
-							onClick: m[60] ||= (e) => I(mc)()
-						}, k(I(Y)("data") ? "Scanning…" : "Refresh sizes"), 9, nm)
+							onClick: g[61] ||= (e) => I(mc)()
+						}, k(I(Y)("data") ? "Scanning…" : "Refresh sizes"), 9, dm)
 					]),
-					U("div", rm, [
-						U("article", null, [m[186] ||= U("span", null, "Space used", -1), U("strong", im, k(I(kc)(I(J).managedData.total_size_bytes)), 1)]),
-						U("article", null, [m[187] ||= U("span", null, "Files", -1), U("strong", null, k(Number(I(J).managedData.total_file_count || 0).toLocaleString()), 1)]),
-						U("article", null, [m[188] ||= U("span", null, "Individual items", -1), U("strong", null, k(I(J).managedData.items.length), 1)])
+					U("div", fm, [
+						U("article", null, [g[190] ||= U("span", null, "Space used", -1), U("strong", pm, k(I(Nc)(I(J).managedData.total_size_bytes)), 1)]),
+						U("article", null, [g[191] ||= U("span", null, "Files", -1), U("strong", null, k(Number(I(J).managedData.total_file_count || 0).toLocaleString()), 1)]),
+						U("article", null, [g[192] ||= U("span", null, "Individual items", -1), U("strong", null, k(I(J).managedData.items.length), 1)])
 					]),
-					I(J).training.running ? (V(), H("p", am, "Stop the active training session before deleting data.")) : K("", !0)
+					I(J).training.running ? (V(), H("p", mm, "Stop the active training session before deleting data.")) : K("", !0)
 				]),
-				(V(!0), H(B, null, z(te.value, (e, t) => (V(), H("section", {
+				(V(!0), H(B, null, z(T.value, (e, t) => (V(), H("section", {
 					key: e.name,
 					class: "panel data-panel"
-				}, [U("header", om, [U("div", sm, k(t + 1), 1), U("div", null, [U("h3", null, k(e.name), 1), U("p", null, k(e.items.length) + " separately managed item" + k(e.items.length === 1 ? "" : "s"), 1)])]), U("div", cm, [(V(!0), H(B, null, z(e.items, (e) => (V(), H("article", {
+				}, [U("header", hm, [U("div", gm, k(t + 1), 1), U("div", null, [U("h3", null, k(e.name), 1), U("p", null, k(e.items.length) + " separately managed item" + k(e.items.length === 1 ? "" : "s"), 1)])]), U("div", _m, [(V(!0), H(B, null, z(e.items, (e) => (V(), H("article", {
 					key: e.id,
 					class: O(["data-row", { empty: !e.file_count }])
 				}, [
-					U("div", lm, [
-						U("div", um, [U("strong", null, k(e.label), 1), U("code", null, k(e.location), 1)]),
+					U("div", vm, [
+						U("div", ym, [U("strong", null, k(e.label), 1), U("code", null, k(e.location), 1)]),
 						U("small", null, k(e.description), 1),
-						e.rebuild_note ? (V(), H("span", dm, k(e.rebuild_note), 1)) : K("", !0)
+						e.rebuild_note ? (V(), H("span", bm, k(e.rebuild_note), 1)) : K("", !0)
 					]),
-					U("div", fm, [U("strong", null, k(I(kc)(e.size_bytes)), 1), U("span", null, k(Number(e.file_count || 0).toLocaleString()) + " file" + k(e.file_count === 1 ? "" : "s"), 1)]),
+					U("div", xm, [U("strong", null, k(I(Nc)(e.size_bytes)), 1), U("span", null, k(Number(e.file_count || 0).toLocaleString()) + " file" + k(e.file_count === 1 ? "" : "s"), 1)]),
 					U("button", {
 						type: "button",
 						class: "button danger ghost",
 						disabled: !e.file_count || I(J).training.running || I(Y)("data") || I(Y)("data-delete"),
 						onClick: (t) => I(gc)(e)
-					}, k(I(Y)("data-delete") ? "Please wait…" : "Delete"), 9, pm)
+					}, k(I(Y)("data-delete") ? "Please wait…" : "Delete"), 9, Sm)
 				], 2))), 128))])]))), 128)),
-				!I(Y)("data") && !I(J).managedData.items.length ? (V(), H("section", mm, "No managed trainer data was found.")) : K("", !0)
-			], 64)) : K("", !0)], 64)) : (V(), H("div", Fu, [...m[70] ||= [U("span", { class: "spinner" }, null, -1), U("strong", null, "Connecting to the trainer…", -1)]]))]),
-			I(J).initialized ? (V(), H("footer", hm, [U("span", gm, [
+				!I(Y)("data") && !I(J).managedData.items.length ? (V(), H("section", Cm, "No managed trainer data was found.")) : K("", !0)
+			], 64)) : K("", !0)], 64)) : (V(), H("div", zu, [...g[72] ||= [U("span", { class: "spinner" }, null, -1), U("strong", null, "Connecting to the trainer…", -1)]]))]),
+			I(J).initialized ? (V(), H("footer", wm, [U("span", Tm, [
 				W($, { name: "link" }),
 				G(k(I(zs) ? "Tater linked" : "Local trainer"), 1),
 				U("button", {
 					type: "button",
 					class: "text-button",
-					onClick: pe
+					onClick: he
 				}, k(I(zs) ? "Connection" : "Link Tater"), 1)
-			]), m[189] ||= U("span", null, "Recordings, results, and every saved version stay with the word.", -1)])) : K("", !0),
+			]), g[193] ||= U("span", null, "Recordings, results, and every saved version stay with the word.", -1)])) : K("", !0),
+			U("dialog", {
+				ref_key: "trainingLogDialog",
+				ref: r,
+				class: "modal training-log-dialog",
+				"aria-labelledby": "training-log-title",
+				onClose: g[63] ||= (e) => I(J).consoleOpen = !1
+			}, [U("header", Em, [g[194] ||= U("div", null, [U("h2", { id: "training-log-title" }, "Training log"), U("p", null, "Training continues while this window is closed.")], -1), U("div", Dm, [a.value ? K("", !0) : (V(), H("button", {
+				key: 0,
+				type: "button",
+				class: "console-follow",
+				onClick: D
+			}, "Jump to latest")), U("button", {
+				type: "button",
+				autofocus: "",
+				onClick: g[62] ||= (e) => r.value?.close()
+			}, "Close")])]), U("pre", {
+				ref_key: "consoleLog",
+				ref: n,
+				class: "console-log",
+				tabindex: "0",
+				"aria-label": "Live training output",
+				onScrollPassive: se
+			}, [(V(!0), H(B, null, z(b.value, (e, t) => (V(), H("span", {
+				key: `${t}-${e}`,
+				class: O(be(e))
+			}, k(e), 3))), 128))], 544)], 544),
 			(V(), aa(Jn, { to: "body" }, [I(J).taterLinkOpen ? (V(), H("div", {
 				key: 0,
 				class: "modal-backdrop",
-				onClick: m[64] ||= ss((e) => I(J).taterLinkOpen = !1, ["self"])
-			}, [U("section", _m, [
-				U("header", vm, [U("div", null, [
-					m[190] ||= U("span", { class: "eyebrow" }, "Optional · Auto-training link", -1),
-					U("h2", null, k(o.value ? "Tater linked" : "Link Tater"), 1),
-					U("p", null, k(o.value ? "This trainer can securely publish wake-word updates." : "Enter the short-lived code shown in Tater Voice Settings."), 1)
+				onClick: g[67] ||= ss((e) => I(J).taterLinkOpen = !1, ["self"])
+			}, [U("section", Om, [
+				U("header", km, [U("div", null, [
+					g[195] ||= U("span", { class: "eyebrow" }, "Optional · Auto-training link", -1),
+					U("h2", null, k(c.value ? "Tater linked" : "Link Tater"), 1),
+					U("p", null, k(c.value ? "This trainer can securely publish wake-word updates." : "Enter the short-lived code shown in Tater Voice Settings."), 1)
 				]), U("button", {
 					type: "button",
-					onClick: m[61] ||= (e) => I(J).taterLinkOpen = !1
+					onClick: g[64] ||= (e) => I(J).taterLinkOpen = !1
 				}, "Close")]),
-				m[196] ||= U("p", { class: "workspace-note" }, "For model updates only. To send audio, set this trainer’s URL in Tater or the HA bridge. No link required.", -1),
-				o.value ? (V(), H("div", ym, [
-					m[191] ||= U("i", null, "✓", -1),
+				g[201] ||= U("p", { class: "workspace-note" }, "For model updates only. To send audio, set this trainer’s URL in Tater or the HA bridge. No link required.", -1),
+				c.value ? (V(), H("div", Am, [
+					g[196] ||= U("i", null, "✓", -1),
 					U("strong", null, "Successfully linked" + k(I(J).auto.trainer_link?.tater_name ? ` to ${I(J).auto.trainer_link.tater_name}` : ""), 1),
-					m[192] ||= U("span", null, "The private link key is stored locally and is never displayed.", -1)
-				])) : (V(), H("div", bm, [
-					U("label", xm, [m[193] ||= U("span", null, "Tater address", -1), R(U("input", {
-						"onUpdate:modelValue": m[62] ||= (e) => i.value = e,
+					g[197] ||= U("span", null, "The private link key is stored locally and is never displayed.", -1)
+				])) : (V(), H("div", jm, [
+					U("label", Mm, [g[198] ||= U("span", null, "Tater address", -1), R(U("input", {
+						"onUpdate:modelValue": g[65] ||= (e) => o.value = e,
 						type: "text"
-					}, null, 512), [[Qo, i.value]])]),
-					U("label", Sm, [m[194] ||= U("span", null, "Tater pairing code", -1), R(U("input", {
+					}, null, 512), [[Qo, o.value]])]),
+					U("label", Nm, [g[199] ||= U("span", null, "Tater pairing code", -1), R(U("input", {
 						id: "pairing-code",
-						"onUpdate:modelValue": m[63] ||= (e) => a.value = e,
+						"onUpdate:modelValue": g[66] ||= (e) => s.value = e,
 						class: "pairing-code",
 						maxlength: "9",
 						placeholder: "ABCD-EFGH",
 						autocomplete: "off",
-						onInput: me
-					}, null, 544), [[Qo, a.value]])]),
-					m[195] ||= U("small", null, "In Tater or the HA bridge, open the Auto-training link section.", -1),
+						onInput: ge
+					}, null, 544), [[Qo, s.value]])]),
+					g[200] ||= U("small", null, "In Tater or the HA bridge, open the Auto-training link section.", -1),
 					U("button", {
 						type: "button",
 						class: "button primary",
 						disabled: I(Y)("link"),
-						onClick: he
-					}, k(I(Y)("link") ? "Linking securely…" : "Link Tater"), 9, Cm)
+						onClick: _e
+					}, k(I(Y)("link") ? "Linking securely…" : "Link Tater"), 9, Pm)
 				]))
 			])])) : K("", !0)])),
-			W(Wc),
+			W(Jc),
 			W(to, { name: "toast" }, {
 				default: Dn(() => [I(J).toast.message ? (V(), H("div", {
 					key: 0,
@@ -6064,7 +6115,7 @@ var Nc = {
 			})
 		]));
 	}
-}), Em = document.getElementById("trainer-app");
-if (!Em) throw Error("Missing #trainer-app mount point");
-ps(Tm).mount(Em);
+}), zm = document.getElementById("trainer-app");
+if (!zm) throw Error("Missing #trainer-app mount point");
+ps(Rm).mount(zm);
 //#endregion

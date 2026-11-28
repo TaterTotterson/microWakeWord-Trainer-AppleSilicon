@@ -14,10 +14,11 @@ TTS_MODE_MODERN = "modern"
 TTS_MODE_HYBRID = "hybrid"
 TTS_MODE_PIPER = "piper"
 TTS_MODES = (TTS_MODE_MODERN, TTS_MODE_HYBRID, TTS_MODE_PIPER)
-# Use Piper as a fourth direct source whenever a compatible local model is
+# Use Piper as an additional source whenever a compatible local model is
 # available; routing automatically falls back to the modern providers when it
 # is not.
 DEFAULT_TTS_MODE = TTS_MODE_HYBRID
+ACTIVE_TTS_POLICY = "qwen-pocket-v1"
 
 # English is one TTS language, while these values control the accent mix used
 # by providers that can follow a style instruction or clone a reference. The
@@ -42,8 +43,28 @@ MIXED_ENGLISH_ACCENTS = tuple(
 ENGINE_OMNIVOICE = "omnivoice"
 ENGINE_QWEN3 = "qwen3"
 ENGINE_MOSS = "moss"
+ENGINE_POCKET = "pocket"
 ENGINE_PIPER = "piper"
-MODERN_ENGINES = (ENGINE_OMNIVOICE, ENGINE_QWEN3, ENGINE_MOSS)
+MODERN_ENGINES = (ENGINE_QWEN3, ENGINE_POCKET)
+
+POCKET_LANGUAGES = {
+    "en": "English", "fr": "French", "de": "German",
+    "it": "Italian", "pt": "Portuguese", "es": "Spanish",
+}
+
+
+def preserve_huggingface_login(environment: dict[str, str]) -> None:
+    """Retain an existing login before moving model downloads into trainer data."""
+    from pathlib import Path
+
+    if environment.get("HF_TOKEN_PATH") or environment.get("HF_TOKEN"):
+        return
+    original_home = environment.get("HF_HOME")
+    if not original_home:
+        original_home = str(Path(environment.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "huggingface")
+    token_path = Path(original_home).expanduser() / "token"
+    if token_path.is_file():
+        environment["HF_TOKEN_PATH"] = str(token_path)
 
 # Friendly/common codes whose OmniVoice IDs follow the model's catalog IDs.
 OMNIVOICE_LANGUAGE_ALIASES = {
@@ -222,14 +243,14 @@ def language_for_engine(engine: str, language: str) -> str:
 
 
 def modern_engines_for_language(language: str) -> list[str]:
-    """Return modern engines ordered from broadest to most specialized."""
+    """Return active providers only; retired engines cannot enter refills."""
 
     code = str(language or "en").strip().lower().replace("-", "_")
-    engines = [ENGINE_OMNIVOICE]
+    engines = []
     if code in QWEN_LANGUAGES:
         engines.append(ENGINE_QWEN3)
-    if code in MOSS_LANGUAGES:
-        engines.append(ENGINE_MOSS)
+    if code in POCKET_LANGUAGES:
+        engines.append(ENGINE_POCKET)
     return engines
 
 
@@ -251,9 +272,9 @@ def engines_for_language(
 
 def quality_for_engines(engines: Iterable[str]) -> str:
     engine_set = set(engines)
-    if ENGINE_QWEN3 in engine_set and ENGINE_MOSS in engine_set:
+    if ENGINE_QWEN3 in engine_set and ENGINE_POCKET in engine_set:
         return "recommended"
-    if ENGINE_MOSS in engine_set:
+    if engine_set.intersection(MODERN_ENGINES):
         return "supported"
     if ENGINE_OMNIVOICE in engine_set:
         return "experimental"
