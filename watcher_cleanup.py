@@ -286,7 +286,7 @@ def main() -> int:
     parser.add_argument("--support-dir", type=Path, required=True)
     parser.add_argument("--word")
     parser.add_argument("--repo", type=Path)
-    parser.add_argument("--catalog-dir", default="microWakeWordsV9")
+    parser.add_argument("--catalog-dir", default="microWakeWordsV10")
     parser.add_argument("--branch", default="main")
     parser.add_argument("--reports-dir", type=Path)
     parser.add_argument("--issues", type=Path)

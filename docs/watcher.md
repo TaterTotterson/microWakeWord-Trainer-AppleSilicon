@@ -8,10 +8,16 @@ Run the commands below from the trainer repository root.
 polls open `mww:` issues in
 [`TaterTotterson/Tater-Wake-Words`](https://github.com/TaterTotterson/Tater-Wake-Words),
 trains MWW, OWW, NanoWakeWord CNN, NanoWakeWord GRU, and the wake-boundary
-model, commits the seven V9 artifacts plus the catalog manifest, comments on
-the issue, and closes it. V9 uses one schema-v4 `.wake-bundle.json` in Tater,
+model, commits the seven V10 artifacts plus the catalog manifest, comments on
+the issue, and closes it. V10 uses one schema-v4 `.wake-bundle.json` in Tater,
 including the boundary-model metadata, and keeps a separate `.esphome.json`
-for ESPHome microWakeWord. Existing V8 packages remain unchanged.
+for ESPHome microWakeWord. New packages go into `microWakeWordsV10`, which is
+created automatically by the issue worker. This catalog generation uses the
+trainer's balanced English voice mix: 50% children, 10% teenagers, and 40% adults
+in modern/hybrid mode. Existing V8 and V9 packages remain in their original folders.
+
+Restart an already-running watcher after updating it so it loads the V10 default.
+An explicit `MW_CATALOG_DIR` override still selects the requested folder.
 
 The watcher does not depend on a continuously connected GitHub Actions runner.
 Local training continues through a temporary network outage. Failed pushes are
@@ -107,7 +113,7 @@ Useful overrides include:
 
 - `MW_POLL_SECONDS=60` — issue polling interval.
 - `MW_CATALOG_REPO_DIR=/path/to/checkout` — dedicated catalog checkout.
-- `MW_CATALOG_DIR=microWakeWordsV9` — destination schema-v4 catalog folder.
+- `MW_CATALOG_DIR=microWakeWordsV10` — destination schema-v4 catalog folder.
 - `TATER_WAKE_TMP_ROOT=/path/to/temp` — temp files, caches, and watcher state.
 - `TATER_WAKE_DATA_DIR=/path/to/data` — persistent trainer datasets.
 - `MW_WATCHER_ID=mac-studio` — optional readable identity; each Mac receives a

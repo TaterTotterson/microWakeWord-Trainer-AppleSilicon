@@ -69,7 +69,7 @@ class WatcherTests(unittest.TestCase):
 
             catalog_repo = temp / "catalog"
             if recovered_failed:
-                catalog_dir = catalog_repo / "microWakeWordsV9"
+                catalog_dir = catalog_repo / "microWakeWordsV10"
                 catalog_dir.mkdir(parents=True)
                 base = catalog_dir / "failed_before"
                 for suffix in (
@@ -127,7 +127,7 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         output = result.stdout
         self.assertIn("TaterTotterson/Tater-Wake-Words", output)
-        self.assertIn("microWakeWordsV9", output)
+        self.assertIn("microWakeWordsV10", output)
         self.assertIn("#11 'oldest request'", output)
         self.assertIn("#12 'resume me'", output)
         self.assertIn("#15 'newest request'", output)
@@ -209,8 +209,8 @@ class WatcherTests(unittest.TestCase):
             self.git("checkout", "-b", "main", cwd=seed)
             self.configure_git(seed)
 
-            (seed / "microWakeWordsV9").mkdir()
-            (seed / "microWakeWordsV9" / "base.marker").write_text(
+            (seed / "microWakeWordsV10").mkdir()
+            (seed / "microWakeWordsV10" / "base.marker").write_text(
                 "base\n", encoding="utf-8"
             )
             (seed / "scripts").mkdir()
@@ -231,7 +231,7 @@ class WatcherTests(unittest.TestCase):
                 "if __name__ == '__main__':\n"
                 "    if Path('fail_manifest').exists():\n"
                 "        raise SystemExit('manifest generation failed')\n"
-                "    names = sorted(p.stem for p in Path('microWakeWordsV9').glob('*.marker'))\n"
+                "    names = sorted(p.stem for p in Path('microWakeWordsV10').glob('*.marker'))\n"
                 "    Path('wake_word_manifest.json').write_text(json.dumps(names) + '\\n')\n",
                 encoding="utf-8",
             )
@@ -256,7 +256,7 @@ class WatcherTests(unittest.TestCase):
                 self.write_word_package(catalog, boundary="local", oww="local", esphome="local")
             if source_conflict:
                 (catalog / "scripts/train_issue_wake_word.sh").write_text("local source\n")
-            (catalog / "microWakeWordsV9" / "bart.marker").write_text(
+            (catalog / "microWakeWordsV10" / "bart.marker").write_text(
                 "bart\n", encoding="utf-8"
             )
             self.run_generator(catalog)
@@ -271,12 +271,12 @@ class WatcherTests(unittest.TestCase):
             if duplicate_word:
                 self.write_word_package(updater, boundary="published")
                 if invalid_package:
-                    (updater / "microWakeWordsV9/vision.boundary.tflite").write_bytes(b"wrong hash")
+                    (updater / "microWakeWordsV10/vision.boundary.tflite").write_bytes(b"wrong hash")
                 if missing_artifact:
-                    (updater / "microWakeWordsV9/vision.nww.gru.onnx").unlink()
+                    (updater / "microWakeWordsV10/vision.nww.gru.onnx").unlink()
             if source_conflict:
                 (updater / "scripts/train_issue_wake_word.sh").write_text("remote source\n")
-            (updater / "microWakeWordsV9" / "santa.marker").write_text(
+            (updater / "microWakeWordsV10" / "santa.marker").write_text(
                 "santa\n", encoding="utf-8"
             )
             self.run_generator(updater)
@@ -362,16 +362,16 @@ class WatcherTests(unittest.TestCase):
             self.assertIn("Resolving the generated wake-word manifest", result.stdout, result.stderr)
             if duplicate_word:
                 self.assertIn("Keeping validated published package for vision", result.stdout)
-                for original in (updater / "microWakeWordsV9").glob("vision.*"):
+                for original in (updater / "microWakeWordsV10").glob("vision.*"):
                     self.assertEqual(
                         original.read_bytes(),
-                        (catalog / "microWakeWordsV9" / original.name).read_bytes(),
+                        (catalog / "microWakeWordsV10" / original.name).read_bytes(),
                         original.name,
                     )
                 # The alternative trained locally is retained in Git history.
                 self.git("merge-base", "--is-ancestor", local_head, "HEAD", cwd=catalog)
                 preserved = self.git_output(
-                    "show", f"{local_head}:microWakeWordsV9/vision.esphome.json", cwd=catalog
+                    "show", f"{local_head}:microWakeWordsV10/vision.esphome.json", cwd=catalog
                 )
                 self.assertIn("local", preserved)
                 self.assertEqual(self.git_output("status", "--porcelain", cwd=catalog), "")
@@ -384,7 +384,7 @@ class WatcherTests(unittest.TestCase):
 
     @staticmethod
     def write_word_package(repo: Path, *, boundary="base", oww="base", esphome="base") -> None:
-        directory = repo / "microWakeWordsV9"
+        directory = repo / "microWakeWordsV10"
         artifacts = {
             "vision.tflite": b"\0micro",
             "vision.oww.onnx": b"\0" + oww.encode(),
