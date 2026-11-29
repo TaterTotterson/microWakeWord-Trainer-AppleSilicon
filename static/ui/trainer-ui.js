@@ -3503,11 +3503,11 @@ var Ss = () => ({
 		serial: 0
 	}
 }), Ds = !!(window.__wakeWordTrainerMac?.dataFolderPicker && window.webkit?.messageHandlers?.wakeWordTrainerStorage), Os = null, ks = Es(), As = /* @__PURE__ */ new Map(), js = /* @__PURE__ */ new Map(), Ms = 0, Ns = q(() => Number(J.samples.personal_count ?? J.session.takes_received ?? 0)), Ps = q(() => Number(J.samples.negative_count ?? J.captured.negative_count ?? 0)), Fs = q(() => J.languages.find((e) => e.code === J.language) || J.languages[0]), Is = q(() => {
-	let e = Fs.value?.engines?.length ? Fs.value.engines : ["qwen3", "pocket"], t = J.ttsMode === "piper" ? e.filter((e) => e === "piper") : J.ttsMode === "hybrid" ? e : e.filter((e) => e !== "piper"), n = {
+	let e = Fs.value?.engines?.length ? Fs.value.engines : ["qwen3", "pocket"], t = J.ttsMode === "piper" ? e.filter((e) => e === "piper") : J.ttsMode === "hybrid" ? e : e.filter((e) => e === "piper" || e === "pocket"), n = {
 		qwen3: "Qwen3",
 		pocket: "Pocket TTS",
 		piper: "Piper"
-	}, r = J.ttsMode === "piper" ? "Legacy" : Vs(Fs.value?.quality || "experimental");
+	}, r = J.ttsMode === "piper" ? "Legacy" : J.ttsMode === "piper_pocket" ? "Lightweight cloning" : Vs(Fs.value?.quality || "experimental");
 	return `${t.map((e) => n[e] || e).join(" + ") || "Unavailable"} · ${r}`;
 }), Ls = q(() => !!(J.training.running || J.training.exit_code !== null || J.training.log_lines?.length)), Rs = q(() => J.samples[J.sampleBucket] || []), zs = q(() => !!J.auto.trainer_link?.linked), Bs = q(() => {
 	let e = J.auto.stt_engines;
@@ -3552,7 +3552,7 @@ function Hs(e) {
 }
 function Us(e, t = !0, n = !0) {
 	let r = J.session;
-	J.session = e || {}, Array.isArray(e.available_languages) && e.available_languages.length && (J.languages = e.available_languages), Array.isArray(e.available_english_accents) && e.available_english_accents.length && (J.englishAccents = e.available_english_accents), e.raw_phrase && (t || J.phrase === (r.raw_phrase || "")) && (J.phrase = e.raw_phrase), e.language && (t || J.language === (r.language || "en")) && (J.language = e.language), e.english_accent && (t || J.englishAccent === (r.english_accent || "mixed")) && (J.englishAccent = e.english_accent), e.tts_mode && (t || J.ttsMode === (r.tts_mode || "hybrid")) && (J.ttsMode = e.tts_mode), t && n && e.training && Hs(e.training);
+	J.session = e || {}, Array.isArray(e.available_languages) && e.available_languages.length && (J.languages = e.available_languages), Array.isArray(e.available_english_accents) && e.available_english_accents.length && (J.englishAccents = e.available_english_accents), e.raw_phrase && (t || J.phrase === (r.raw_phrase || "")) && (J.phrase = e.raw_phrase), e.language && (t || J.language === (r.language || "en")) && (J.language = e.language), e.english_accent && (t || J.englishAccent === (r.english_accent || "mixed")) && (J.englishAccent = e.english_accent), e.tts_mode && (t || J.ttsMode === (r.tts_mode || "hybrid")) && (J.ttsMode = e.tts_mode === "modern" ? "piper_pocket" : e.tts_mode), t && n && e.training && Hs(e.training);
 }
 async function Ws(e = !0) {
 	let t = await vs("/api/session");
@@ -3598,7 +3598,7 @@ function qs() {
 }
 function Js() {
 	let e = Fs.value?.engines || [], t = e.some((e) => e !== "piper"), n = e.includes("piper");
-	J.ttsMode === "modern" && !t && (J.ttsMode = "piper"), J.ttsMode === "hybrid" && !(t && n) && (J.ttsMode = t ? "modern" : "piper"), J.ttsMode === "piper" && !n && (J.ttsMode = "modern"), (J.language !== "en" || J.ttsMode === "piper") && (J.englishAccent = "mixed");
+	J.ttsMode === "modern" && (J.ttsMode = "piper_pocket"), J.ttsMode === "piper_pocket" && !e.includes("pocket") && (J.ttsMode = n ? "piper" : "hybrid"), J.ttsMode === "hybrid" && !t && n && (J.ttsMode = "piper"), J.ttsMode === "piper" && !n && (J.ttsMode = "hybrid"), (J.language !== "en" || J.ttsMode === "piper") && (J.englishAccent = "mixed");
 }
 async function Ys(e = !1) {
 	e || X("samples", !0);
@@ -3857,7 +3857,7 @@ async function fc(e) {
 		Z(`${e.phrase} is already active.`);
 		return;
 	}
-	J.phrase = e.phrase, e.language && (J.language = e.language), e.english_accent && (J.englishAccent = e.english_accent), e.tts_mode && (J.ttsMode = e.tts_mode), Js(), await Gs(), await Promise.all([Ys(!0), dc(!0)]);
+	J.phrase = e.phrase, e.language && (J.language = e.language), e.english_accent && (J.englishAccent = e.english_accent), e.tts_mode && (J.ttsMode = e.tts_mode === "modern" ? "piper_pocket" : e.tts_mode), Js(), await Gs(), await Promise.all([Ys(!0), dc(!0)]);
 }
 async function pc(e, t) {
 	if (J.training.running) {
@@ -5548,12 +5548,12 @@ var Lc = {
 							}, [
 								U("option", {
 									value: "hybrid",
-									disabled: !I(J).languages.find((e) => e.code === I(J).language)?.engines?.includes("piper")
+									disabled: !I(J).languages.find((e) => e.code === I(J).language)?.engines?.some((e) => e !== "piper")
 								}, "Qwen + Pocket + Piper · recommended", 8, Jd),
 								U("option", {
-									value: "modern",
-									disabled: !I(J).languages.find((e) => e.code === I(J).language)?.engines?.some((e) => e !== "piper")
-								}, "Modern only · no Piper", 8, Yd),
+									value: "piper_pocket",
+									disabled: !I(J).languages.find((e) => e.code === I(J).language)?.engines?.includes("pocket")
+								}, "Piper + Pocket · lightweight cloning", 8, Yd),
 								U("option", {
 									value: "piper",
 									disabled: !I(J).languages.find((e) => e.code === I(J).language)?.engines?.includes("piper")

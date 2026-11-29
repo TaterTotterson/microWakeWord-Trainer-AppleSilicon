@@ -13,7 +13,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from voice_mix import VOICE_MIX_VERSION, child_voice_mix_enabled, read_sample_metadata
 from scripts_macos.child_voice_data import DATA_VERSION
-from tts_config import ACTIVE_TTS_POLICY
+from tts_config import ACTIVE_TTS_POLICY, normalize_tts_mode
 
 
 def manifest_matches_requested_corpus(
@@ -45,7 +45,7 @@ def manifest_matches_requested_corpus(
         "phrase": phrase,
         "language": language,
         "english_accent": english_accent,
-        "tts_mode": tts_mode,
+        "tts_mode": normalize_tts_mode(tts_mode),
         "samples": samples,
     }
     if any(signature.get(key) != value for key, value in required.items()):

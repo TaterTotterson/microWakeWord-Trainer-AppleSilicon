@@ -2971,16 +2971,16 @@ def _resolve_tts_mode_for_language(
         {},
     )
     engines = set(entry.get("engines") or [])
-    has_modern = bool(
-        engines.intersection({ENGINE_QWEN3, ENGINE_POCKET})
-    )
+    has_modern = bool(engines.intersection({ENGINE_QWEN3, ENGINE_POCKET}))
     has_piper = ENGINE_PIPER in engines
+    if selected == "piper_pocket":
+        # Keep the selected provider contract; unsupported languages are rejected
+        # by the generator rather than quietly switching to Qwen.
+        return selected
     if selected == "piper" and not has_piper:
-        return "modern" if has_modern else selected
-    if selected in {"modern", "hybrid"} and not has_modern and has_piper:
+        return "hybrid" if has_modern else selected
+    if selected == "hybrid" and not has_modern and has_piper:
         return "piper"
-    if selected == "hybrid" and not has_piper:
-        return "modern"
     return selected
 
 
@@ -4054,12 +4054,12 @@ def _run_training_background(
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         if language != "en" and tts_mode == "piper":
             _ensure_non_english_language_voices(language, _append_train_log)
-        elif language != "en" and tts_mode == "hybrid":
+        elif language != "en" and tts_mode in {"hybrid", "piper_pocket"}:
             try:
                 _ensure_non_english_language_voices(language, _append_train_log)
             except Exception as error:
                 _append_train_log(
-                    f"⚠️ Piper is unavailable for hybrid mode; using modern TTS only: {error}"
+                    f"⚠️ Piper is unavailable; continuing with the selected cloning providers: {error}"
                 )
 
         Path(log_path).write_text("", encoding="utf-8")

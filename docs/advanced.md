@@ -47,7 +47,7 @@ If you change `REC_PORT`, use that same port in the satellite `Trainer App URL`.
 
 ## Balanced English voices on Apple Silicon
 
-English generation in modern and hybrid mode now targets **25% younger children,
+English generation in Piper + Pocket and hybrid mode now targets **25% younger children,
 25% older children, 10% teenagers, and 40% adults**, measured after rejected clips
 are replaced. Non-English and Piper-only generation retain their previous route.
 This is a starting training mix; it does not establish performance on real children.
@@ -255,7 +255,7 @@ Pocket runs on CPU with two threads by default (`MWW_POCKET_THREADS` overrides t
 
 Pocket cloning requires access to [kyutai/pocket-tts](https://huggingface.co/kyutai/pocket-tts). On **Start**, choose **Open Pocket agreement**, then use **Connect Hugging Face** in the setup dialog. Approve the browser sign-in; the app downloads the model and verifies cloning support before showing **Ready on this Mac**. No Terminal command or token copying is needed. Existing logins and explicit `HF_TOKEN`/`HF_TOKEN_PATH` settings also work. The trainer preserves the login location while keeping model downloads in its own cache. A model without cloning support fails explicitly; it cannot silently replace a child reference with an adult preset.
 
-`Qwen + Pocket + Piper` uses Piper when a compatible model exists. `Modern only` uses Qwen/Pocket for supported languages. `Piper only` preserves the legacy comparison route. Languages formerly supplied only by OmniVoice/MOSS now require Piper; the picker reflects the available route. The provider-policy change invalidates old modern corpora and derived features while retaining reusable reference datasets and model downloads.
+`Qwen + Pocket + Piper` retains all three providers. `Piper + Pocket · lightweight cloning` replaces `Modern only`: Pocket handles child/teen reference cloning, while Piper and Pocket contribute adult voices. It never installs, loads, or falls back to Qwen. Pocket cloning access is checked before generating a new corpus, and matching completed corpora are reused without loading the model. `Piper only` preserves the legacy adult-voice route. Legacy `modern` settings migrate to `piper_pocket`; their old Qwen/Pocket corpus is regenerated once for the changed provider mix. Languages formerly supplied only by OmniVoice/MOSS now require Piper; the picker reflects the available route. The provider-policy change invalidates old modern corpora and derived features while retaining reusable reference datasets and model downloads.
 
 Reference-audio QA uses eight CPU workers on Apple Silicon Macs with at least
 24 CPU cores, capped at 24 compute threads in total. Other CPUs use up to four
@@ -412,7 +412,7 @@ The direct script defaults to Qwen + Pocket + Piper, with English age quotas and
 
 ```bash
 ./train_microwakeword_macos.sh "hey_tater" 50000 8 --language en --tts-mode hybrid
-./train_microwakeword_macos.sh "hey_tater" 50000 8 --language en --tts-mode modern
+./train_microwakeword_macos.sh "hey_tater" 50000 8 --language en --tts-mode piper_pocket
 ./train_microwakeword_macos.sh "hey_tater" 50000 100 --language en --tts-mode piper
 ```
 

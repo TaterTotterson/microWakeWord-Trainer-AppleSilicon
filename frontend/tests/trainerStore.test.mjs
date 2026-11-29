@@ -64,6 +64,7 @@ async function setup(t) {
 test("Pocket training opens guided setup before starting when cloning is not ready", async t => {
   const { backend, store, calls } = await setup(t);
   backend.pocket.ready = false;
+  store.trainer.ttsMode = "piper_pocket";
   await store.startTraining();
   assert.equal(store.trainer.pocketSetupOpen, true);
   assert.equal(store.trainer.training.running, false);
@@ -189,4 +190,19 @@ test("an already-running server accepts fresh observer snapshots and ignores sta
   t.mock.method(Date, "now", () => 220000);
   await store.refreshTrainingOverview();
   assert.equal(store.trainer.trainingOverview, null);
+});
+
+
+test("lightweight mode routes Piper and Pocket and migrates modern-only selections", async t => {
+  const { backend, store } = await setup(t);
+  store.trainer.languages = [{ code: "en", label: "English", quality: "recommended", engines: ["qwen3", "pocket", "piper"] }];
+  store.trainer.ttsMode = "piper_pocket";
+  store.ensureSupportedTtsMode();
+  assert.equal(store.ttsRoute.value, "Pocket TTS + Piper · Lightweight cloning");
+  assert.equal(store.ttsRoute.value.includes("Qwen"), false);
+  backend.session.tts_mode = "modern";
+  await store.refreshSession();
+  assert.equal(store.trainer.ttsMode, "piper_pocket");
+  store.trainer.ttsMode = "hybrid";
+  assert.match(store.ttsRoute.value, /Qwen3/);
 });

@@ -76,8 +76,9 @@ fi
 
 TTS_MODE="$(echo "${TTS_MODE}" | tr '[:upper:]' '[:lower:]')"
 case "$TTS_MODE" in
-  modern|hybrid|piper) ;;
-  *) echo "❌ Invalid TTS mode '${TTS_MODE}'. Choose modern, hybrid, or piper."; exit 1 ;;
+  modern|piper-pocket|piper+pocket) TTS_MODE="piper_pocket" ;;
+  piper_pocket|hybrid|piper) ;;
+  *) echo "❌ Invalid TTS mode '${TTS_MODE}'. Choose piper_pocket, hybrid, or piper."; exit 1 ;;
 esac
 if [[ ! "$TTS_VOICE_COUNT" =~ ^[1-9][0-9]*$ ]]; then
   echo "❌ --tts-voice-count must be a positive integer."
@@ -444,16 +445,15 @@ fi
 
 "$PY" -m pip install -q -e ./micro-wake-word || true
 
-# Piper is no longer installed for the default modern stack. It remains
-# available as an explicit compatibility/fallback option.
+# Piper contributes adult voices in both cloning modes and the legacy route.
 if [[ "$TTS_MODE" == "piper" ]]; then
   bash "$SOURCE_DIR/scripts_macos/get_piper_generator.sh"
   ensure_torch_audio_stack
-elif [[ "$TTS_MODE" == "hybrid" ]]; then
+elif [[ "$TTS_MODE" == "hybrid" || "$TTS_MODE" == "piper_pocket" ]]; then
   if bash "$SOURCE_DIR/scripts_macos/get_piper_generator.sh"; then
     ensure_torch_audio_stack
   else
-    echo "⚠️  Piper setup failed; hybrid mode will continue with modern TTS only."
+    echo "⚠️  Piper setup failed; $TTS_MODE mode will continue with its selected cloning providers."
   fi
 fi
 
@@ -471,10 +471,7 @@ export TARGET_WORD MAX_TTS_SAMPLES BATCH_SIZE LANGUAGE MWW_LANGUAGE TTS_MODE TTS
 
 # ── Resolve optional Piper compatibility voices ──────────────────────────────
 DEFAULT_MODEL_PT="piper-sample-generator/models/en_US-libritts_r-medium.pt"
-if [[ "$TTS_MODE" == "modern" && ${#PIPER_MODELS[@]} -gt 0 ]]; then
-  echo "⚠️  --piper-model is ignored in modern mode. Use --tts-mode hybrid or piper."
-  PIPER_MODELS=()
-elif [[ "$TTS_MODE" != "modern" && ${#PIPER_MODELS[@]} -eq 0 ]]; then
+if [[ ${#PIPER_MODELS[@]} -eq 0 ]]; then
   if [[ "$LANGUAGE" == "en" ]]; then
     echo "ℹ️  No --piper-model provided; using default English voice:"
     echo "    $DEFAULT_MODEL_PT"
@@ -487,7 +484,7 @@ elif [[ "$TTS_MODE" != "modern" && ${#PIPER_MODELS[@]} -eq 0 ]]; then
           echo "❌ Could not download the required English Piper voice."
           exit 1
         fi
-        echo "⚠️  Could not download the English Piper voice; hybrid mode will use modern TTS only."
+        echo "⚠️  Could not download the English Piper voice; $TTS_MODE mode will use its selected cloning providers."
       fi
     fi
     if [[ -f "$DEFAULT_MODEL_PT" ]]; then
@@ -503,7 +500,7 @@ elif [[ "$TTS_MODE" != "modern" && ${#PIPER_MODELS[@]} -eq 0 ]]; then
         echo "   Expected files matching: piper-sample-generator/voices/${LANGUAGE}_*.onnx"
         exit 1
       fi
-      echo "⚠️  No Piper voice found for '${LANGUAGE}'; hybrid mode will use modern engines only."
+      echo "⚠️  No Piper voice found for '${LANGUAGE}'; $TTS_MODE mode will use its selected cloning providers."
     else
       echo "ℹ️  Using ${#language_voice_models[@]} Piper compatibility voice(s) for '${LANGUAGE}':"
       for vf in "${language_voice_models[@]}"; do
