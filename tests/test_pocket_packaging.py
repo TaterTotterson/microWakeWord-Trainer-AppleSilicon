@@ -40,7 +40,7 @@ class PocketPackagingTests(unittest.TestCase):
             repo, output = root / "repo", root / "app-source"
             repo.mkdir(); output.mkdir()
             retained = ["dataset_download.py", "trainer_server.py", "pocket_setup.py", "watcher_process.py", "scripts_macos/pocket_setup_worker.py"]
-            private = [".env", ".env.local", ".netrc", "token", "stored_tokens", ".cache/huggingface/token", "tts-envs/pocket/model.safetensors"]
+            private = [".env", ".env.local", ".netrc", "token", "stored_tokens", ".cache/huggingface/token", ".cache/huggingface/pocket-setup/.cloning-ready-en.json", "tts-envs/pocket/model.safetensors"]
             for name in retained + private:
                 item = repo / name
                 item.parent.mkdir(parents=True, exist_ok=True)
