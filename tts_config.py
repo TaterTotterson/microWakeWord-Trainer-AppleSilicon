@@ -54,7 +54,7 @@ POCKET_LANGUAGES = {
 
 
 def preserve_huggingface_login(environment: dict[str, str]) -> None:
-    """Retain an existing login before moving model downloads into trainer data."""
+    """Keep the login location when moving caches, including a later browser login."""
     from pathlib import Path
 
     if environment.get("HF_TOKEN_PATH") or environment.get("HF_TOKEN"):
@@ -63,8 +63,7 @@ def preserve_huggingface_login(environment: dict[str, str]) -> None:
     if not original_home:
         original_home = str(Path(environment.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "huggingface")
     token_path = Path(original_home).expanduser() / "token"
-    if token_path.is_file():
-        environment["HF_TOKEN_PATH"] = str(token_path)
+    environment["HF_TOKEN_PATH"] = str(token_path)
 
 # Friendly/common codes whose OmniVoice IDs follow the model's catalog IDs.
 OMNIVOICE_LANGUAGE_ALIASES = {

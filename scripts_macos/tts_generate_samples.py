@@ -384,6 +384,7 @@ class Generator(BalancedVoiceGeneration):
         preserve_huggingface_login(self.env)
         self.env["HF_HOME"] = str(self.hf_home)
         self.env["HUGGINGFACE_HUB_CACHE"] = str(self.hf_home / "hub")
+        self.env["HF_HUB_CACHE"] = str(self.hf_home / "hub")
         self.env["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
         self.omnivoice_env = dict(self.env)
         configured_omnivoice_tmpdir = os.environ.get("MWW_OMNIVOICE_TMPDIR", "")

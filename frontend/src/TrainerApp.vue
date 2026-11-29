@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AudioTrimModal from "./components/AudioTrimModal.vue";
 import TrainerWelcome from "./components/TrainerWelcome.vue";
+import PocketSetupCard from "./components/PocketSetupCard.vue";
 import WordWorkspace from "./components/WordWorkspace.vue";
 import UiIcon from "./components/UiIcon.vue";
 import {
@@ -343,6 +344,7 @@ function showCompletedWord(): void {
     <main class="main-content workspace-main">
       <div v-if="!trainer.initialized" class="loading-panel" role="status"><span class="spinner" /><strong>Connecting to the trainer…</strong></div>
       <template v-else>
+        <PocketSetupCard v-if="trainer.activeView === 'home' || trainer.activeView === 'trainer' && trainer.ttsMode !== 'piper' && ['en', 'fr', 'de', 'it', 'pt', 'es'].includes(trainer.language)" v-model:open="trainer.pocketSetupOpen" :language="['en', 'fr', 'de', 'it', 'pt', 'es'].includes(trainer.language) ? trainer.language : 'en'" />
         <template v-if="trainer.activeView === 'trainer'">
           <button type="button" class="workspace-back" @click="trainer.activeView = 'home'"><UiIcon name="back" />Back to start</button>
           <header class="workspace-heading"><div><span class="eyebrow">{{ trainer.wizardRetrain ? 'Improve an existing word' : 'New wake word' }}</span><h2>{{ trainer.wizardRetrain ? `Train a new version of “${trainer.phrase}”` : 'Create a wake word' }}</h2><p>Phrase → recordings → models → review.</p></div><span v-if="trainer.session.safe_word" class="pill">{{ trainer.session.raw_phrase }}</span></header>

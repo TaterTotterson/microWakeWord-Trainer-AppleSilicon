@@ -1,6 +1,8 @@
 - Add an English voice mix of 50% children, 10% teenagers and 40% adults, with separate younger/older child quotas and reusable JIBO and SpeechOcean reference voices.
 - Publish new issue-watcher packages to `microWakeWordsV10` with Piper + Qwen + Pocket hybrid TTS and the balanced child/teen/adult voice mix. Remove the catalog worker's Piper-only override while retaining the schema-v4 bundle format and existing catalog folders.
 - Stop all watcher training and TTS workers on Ctrl+C, termination, or terminal close, including detached GPU workers. Clean up workers when the watcher disappears, preserve interrupted jobs for recovery, and avoid restarting a launchd watcher after a clean stop.
+- Preserve the headless runner's Hugging Face login path before redirecting model caches, so Pocket can use previously authorized voice-cloning weights.
+- Add a main-page Pocket agreement button and guided browser sign-in, model download, and cloning verification. Show readiness on the Mac and guide users through setup before starting Pocket training.
 - Generate modern speech with Qwen and Pocket voice cloning; retain Piper-only and hybrid modes. Remove MOSS and Omni from active generation, validate final audio with speech checks, and bound voice/pitch/speed variation.
 - Keep source speakers together across training, validation and testing, including cloned takes, hard-negative phrases and wake-boundary examples. Limit extra pitch augmentation for the age-balanced corpus.
 - Regenerate obsolete MOSS/Omni and older voice-policy sample caches once, then reuse matching speech, reference datasets, features and calibration on later runs.

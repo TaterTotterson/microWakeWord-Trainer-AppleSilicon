@@ -22,6 +22,27 @@ V8 and V9 packages remain in their original folders.
 Restart an already-running watcher after updating it so it loads the V10 default.
 An explicit `MW_CATALOG_DIR` override still selects the requested folder.
 
+On each training Mac, open the trainer's **Start** page and choose **Open Pocket
+agreement**. Accept the conditions for
+[`kyutai/pocket-tts`](https://huggingface.co/kyutai/pocket-tts), then use
+**Connect Hugging Face** in the setup dialog. Approve the browser sign-in and
+the trainer downloads and verifies the cloning model. **Check and download**
+works with an existing login. Wait for **Ready on this Mac** before starting
+Pocket training; the headless watcher reuses the same Hugging Face login.
+
+For a headless Mac without the application, this command remains available
+once the Pocket environment is prepared:
+
+```bash
+"${TATER_WAKE_DATA_DIR:-.}/tts-envs/pocket/bin/hf" auth login
+```
+
+The issue runner preserves the login location before redirecting its model
+caches to external storage. `HF_TOKEN` or `HF_TOKEN_PATH` can also be supplied
+through the watcher's environment or `.env`. Without cloning access, Pocket's
+attempts fail and the other providers refill missing samples within the same
+age group; this can substantially increase generation time.
+
 The watcher does not depend on a continuously connected GitHub Actions runner.
 Local training continues through a temporary network outage. Failed pushes are
 kept in its dedicated catalog checkout and retried after the connection returns.

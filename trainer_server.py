@@ -7,6 +7,7 @@ import fcntl
 import gc
 import hashlib
 import io
+import ipaddress
 import os
 import queue
 import re
@@ -29,7 +30,7 @@ from difflib import SequenceMatcher
 from math import isfinite, log10
 from pathlib import Path
 from typing import Dict, Any, List, Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from urllib.error import HTTPError
 from urllib.request import Request as URLRequest, urlopen
 
@@ -79,6 +80,7 @@ from wake_bundle import (
 )
 from training_summary import build_training_summary, training_summary_log_lines
 from training_overview import OverviewReader
+from pocket_setup import PocketSetup
 from wake_word_library import active_word, activate_word, list_words, record_run, word_history
 from wake_word_versions import (
     artifact_path as version_artifact_path,
@@ -293,6 +295,66 @@ AUTO_TRAIN_DEFAULT_STATE: Dict[str, Any] = {
 }
 
 app = FastAPI(title="microWakeWord Personal Samples")
+_POCKET_SETUP: PocketSetup | None = None
+_POCKET_SETUP_LOCK = threading.Lock()
+
+
+def _pocket_setup() -> PocketSetup:
+    global _POCKET_SETUP
+    with _POCKET_SETUP_LOCK:
+        if _POCKET_SETUP is None:
+            _POCKET_SETUP = PocketSetup(ROOT_DIR, DATA_DIR)
+        return _POCKET_SETUP
+
+
+def _pocket_local_access(request: Request) -> bool:
+    if request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        return False
+    try:
+        if request.client is None or not ipaddress.ip_address(request.client.host).is_loopback:
+            return False
+    except ValueError:
+        return False
+    origin = request.headers.get("origin")
+    if origin:
+        parsed = urlparse(origin)
+        if parsed.scheme not in {"http", "https"} or parsed.netloc != request.url.netloc:
+            return False
+    return True
+
+
+@app.get("/api/pocket/status")
+def pocket_setup_status(request: Request, language: str = "en"):
+    try:
+        state = _pocket_setup().status(language)
+        if not _pocket_local_access(request):
+            # LAN recording/training clients may see readiness, but browser
+            # authorization codes and account details stay on the local Mac.
+            return {"ready": state["ready"], "busy": False, "local_access": False,
+                    "stage": "ready" if state["ready"] else "local_setup_required",
+                    "message": "Pocket is ready." if state["ready"] else "Open the trainer on its Mac to connect Hugging Face and set up Pocket.",
+                    "agreement_url": state["agreement_url"]}
+        return {**state, "local_access": True}
+    except ValueError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@app.post("/api/pocket/{action}")
+def pocket_setup_action(action: str, request: Request, language: str = "en"):
+    if not _pocket_local_access(request):
+        return JSONResponse({"error": "Open Pocket setup on the Mac running the trainer."}, status_code=403)
+    if TRAINING_SHUTDOWN_EVENT.is_set():
+        return JSONResponse({"error": "The trainer is shutting down."}, status_code=409)
+    try:
+        setup = _pocket_setup()
+        if action == "cancel":
+            setup.cancel()
+            return setup.status(language)
+        return setup.start(action, language)
+    except ValueError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+    except RuntimeError as error:
+        return JSONResponse({"error": str(error)}, status_code=409)
 
 # Invalidation covers satellite uploads and changes made in other open tabs.
 # Training snapshots are read directly from memory, without scanning datasets.
@@ -4189,6 +4251,8 @@ def start_auto_train_worker_event():
 
 @app.on_event("shutdown")
 def stop_auto_train_worker_event():
+    if _POCKET_SETUP is not None:
+        _POCKET_SETUP.cancel()
     worker_stopped = _stop_auto_train_worker(timeout=5.0)
     training_stopped = _stop_training_runtime(timeout=20.0)
     if not worker_stopped:

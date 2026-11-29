@@ -33,6 +33,11 @@ rsync -a --delete \
   --exclude='.agents/' \
   --exclude='.codex/' \
   --exclude='.cache/' \
+  --exclude='.env' \
+  --exclude='.env.*' \
+  --exclude='.netrc' \
+  --exclude='token' \
+  --exclude='stored_tokens' \
   --exclude='.recorder-venv/' \
   --exclude='.venv/' \
   --exclude='.wake_word_samples.build/' \

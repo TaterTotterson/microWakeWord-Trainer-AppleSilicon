@@ -72,7 +72,10 @@ from importlib.metadata import version
 import pocket_tts
 import soundfile
 import torch
+from huggingface_hub.utils._oauth_device import request_device_code, poll_device_token
+from huggingface_hub._login import _save_oauth_token
 assert version("pocket-tts") == "4.0.1"
+assert version("huggingface-hub") == "2.5.0"
 assert torch.__version__.split("+")[0] == "2.9.1"
 PY
   else
@@ -100,7 +103,7 @@ PY="${VENV}/bin/python"
 
 if [[ "${ENGINE}" == "pocket" ]]; then
   echo "→ Installing Pocket TTS voice cloning for CPU"
-  "${PY}" -m pip install "torch==2.9.1" "pocket-tts==4.0.1" soundfile
+  "${PY}" -m pip install "torch==2.9.1" "pocket-tts==4.0.1" "huggingface_hub==2.5.0" soundfile
 else
   echo "→ Installing MLX-Audio for ${ENGINE}"
   "${PY}" -m pip install \
