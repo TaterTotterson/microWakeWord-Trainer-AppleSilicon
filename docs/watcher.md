@@ -70,12 +70,22 @@ Run it continuously in the current terminal:
 ./watcher.sh
 ```
 
+Press **Ctrl+C** to stop it. Closing that terminal also stops the watcher.
+Shutdown stops the complete training job, including TTS workers in separate
+process groups. Workers receive a termination request, followed by a forced
+stop after five seconds if needed. The watcher waits for them before releasing
+its claim and lock, and keeps unfinished training data for recovery. A job
+supervisor also stops workers if the watcher is killed unexpectedly.
+
 For the training Mac, install it as a launchd service so it starts at login,
-survives terminal disconnects, and restarts if the watcher exits:
+survives terminal disconnects, and restarts if the watcher crashes:
 
 ```bash
 ./install_watcher_launchd.sh
 ```
+
+This is an independent background service; quitting the desktop trainer does
+not stop it. Use `./install_watcher_launchd.sh --uninstall` to stop and remove it.
 
 The service writes to `~/Library/Logs/TaterWakeWordWatcher.log`. Check it with:
 
@@ -121,6 +131,8 @@ Useful overrides include:
   Qwen + Pocket, and `piper` selects Piper only.
 - `MWW_CHILD_VOICE_MIX=balanced` — balanced English child/teen/adult voices
   (default); `off` disables age quotas.
+- `MW_STOP_GRACE_SECONDS=5` — seconds allowed for workers to exit before
+  forcing them to stop (0–60).
 - `TATER_WAKE_TMP_ROOT=/path/to/temp` — temp files, caches, and watcher state.
 - `TATER_WAKE_DATA_DIR=/path/to/data` — persistent trainer datasets.
 - `MW_WATCHER_ID=mac-studio` — optional readable identity; each Mac receives a

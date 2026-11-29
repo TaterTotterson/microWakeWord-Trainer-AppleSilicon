@@ -38,6 +38,7 @@ MW_CLAIM_TTL_SECONDS="${MW_CLAIM_TTL_SECONDS:-86400}"
 MW_CLAIM_REFRESH_SECONDS="${MW_CLAIM_REFRESH_SECONDS:-300}"
 MW_CLEANUP_AFTER_PUBLISH="${MW_CLEANUP_AFTER_PUBLISH:-1}"
 MW_CLEANUP_PUBLISHED_BACKLOG="${MW_CLEANUP_PUBLISHED_BACKLOG:-1}"
+MW_STOP_GRACE_SECONDS="${MW_STOP_GRACE_SECONDS:-5}"
 
 MW_EXTERNAL_ROOT="${TATER_WAKE_EXTERNAL_ROOT:-$(dirname "$ROOT_DIR")}"
 MW_TMP_ROOT="${TATER_WAKE_TMP_ROOT:-${MW_EXTERNAL_ROOT}/tater-wake-tmp}"
@@ -117,6 +118,7 @@ fi
 LOCK_DIR="$MW_STATE_DIR/lock"
 CLAIM_TOOL="$ROOT_DIR/watcher_claims.sh"
 CLEANUP_TOOL="$ROOT_DIR/watcher_cleanup.py"
+PROCESS_TOOL="$ROOT_DIR/watcher_process.py"
 BACKLOG_CLEANUP_PENDING=1
 CHILD_PID=""
 CLAIM_HEARTBEAT_PID=""
@@ -132,20 +134,34 @@ if [[ "$MW_CLEANUP_AFTER_PUBLISH" == "1" && ! -f "$CLEANUP_TOOL" ]]; then
   log "ERROR: Published-word cleanup helper is missing: $CLEANUP_TOOL"
   exit 1
 fi
+if [[ ! -f "$PROCESS_TOOL" ]]; then
+  log "ERROR: Watcher process supervisor is missing: $PROCESS_TOOL"
+  exit 1
+fi
 
 release_lock() {
-  if [[ -d "$LOCK_DIR" ]]; then
+  if [[ -f "$LOCK_DIR/pid" && "$(cat "$LOCK_DIR/pid" 2>/dev/null)" == "$WATCHER_PID" ]]; then
     rm -f "$LOCK_DIR/pid"
     rmdir "$LOCK_DIR" >/dev/null 2>&1 || true
   fi
 }
 
 request_stop() {
+  [[ "$STOP_REQUESTED" == "0" ]] || return 0
   STOP_REQUESTED=1
-  log "Stop requested; waiting for the active training command to exit"
+  log "Stop requested; stopping the training job and all of its workers"
   if [[ -n "$CHILD_PID" ]] && kill -0 "$CHILD_PID" >/dev/null 2>&1; then
     kill -TERM "$CHILD_PID" >/dev/null 2>&1 || true
   fi
+}
+
+stop_issue_worker() {
+  [[ -n "$CHILD_PID" ]] || return 0
+  kill -TERM "$CHILD_PID" >/dev/null 2>&1 || true
+  while kill -0 "$CHILD_PID" >/dev/null 2>&1; do
+    wait "$CHILD_PID" 2>/dev/null || true
+  done
+  CHILD_PID=""
 }
 
 stop_claim_heartbeat() {
@@ -172,12 +188,13 @@ release_current_claim() {
 }
 
 on_exit() {
+  trap '' INT TERM HUP
+  stop_issue_worker
   release_current_claim
   release_lock
 }
 
-trap request_stop INT TERM
-trap 'log "Ignoring SIGHUP; watcher remains active"' HUP
+trap request_stop INT TERM HUP
 trap on_exit EXIT
 
 acquire_lock() {
@@ -213,7 +230,7 @@ start_claim_heartbeat() {
   (
     local heartbeat_sleep_pid=""
     local lease_expires="$initial_expiry"
-    local renew_output renew_rc now
+    local renew_output renew_rc now remaining
 
     stop_heartbeat_loop() {
       if [[ -n "$heartbeat_sleep_pid" ]] && \
@@ -231,10 +248,16 @@ start_claim_heartbeat() {
     trap stop_heartbeat_loop INT TERM
 
     while true; do
-      sleep "$MW_CLAIM_REFRESH_SECONDS" &
-      heartbeat_sleep_pid=$!
-      wait "$heartbeat_sleep_pid" || exit 0
-      heartbeat_sleep_pid=""
+      remaining="$MW_CLAIM_REFRESH_SECONDS"
+      while [[ "$remaining" -gt 0 ]]; do
+        sleep 1 &
+        heartbeat_sleep_pid=$!
+        wait "$heartbeat_sleep_pid" || exit 0
+        heartbeat_sleep_pid=""
+        # Do not keep renewing an abandoned job after the watcher is killed.
+        kill -0 "$WATCHER_PID" >/dev/null 2>&1 || exit 0
+        remaining=$((remaining - 1))
+      done
       renew_output=""
       renew_rc=0
       renew_output="$(/bin/bash "$CLAIM_TOOL" renew \
@@ -636,12 +659,18 @@ run_issue_worker() {
     export TATER_WAKE_SUPPORT_DIR="$MW_TRAINER_SUPPORT_DIR"
     export RUNNER_TEMP="$MW_TMP_ROOT/tmp"
     export MW_JOB_LOG="$log_file"
-    exec /bin/bash scripts/train_issue_wake_word.sh
+    exec python3 "$PROCESS_TOOL" --parent-pid "$WATCHER_PID" \
+      --grace-seconds "$MW_STOP_GRACE_SECONDS" -- \
+      /bin/bash scripts/train_issue_wake_word.sh
   ) &
   CHILD_PID=$!
 
   local worker_rc=0
   wait "$CHILD_PID" || worker_rc=$?
+  if [[ "$STOP_REQUESTED" == "1" ]]; then
+    stop_issue_worker
+    return 130
+  fi
   CHILD_PID=""
   return "$worker_rc"
 }
@@ -703,6 +732,12 @@ run_claimed_issue() {
 
   local train_rc=0
   run_issue_worker "$issue_number" "$event_file" "$log_file" || train_rc=$?
+
+  if [[ "$STOP_REQUESTED" == "1" ]]; then
+    rm -f "$event_file"
+    log "Stopped #$issue_number; keeping its training workspace for recovery"
+    return 130
+  fi
 
   if [[ $train_rc -eq 75 ]]; then
     log "Catalog publish for #$issue_number was deferred; merging the concurrent update"
