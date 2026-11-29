@@ -1,16 +1,8 @@
-- Hide the Pocket setup card after its model is verified; keep agreement, sign-in and download controls available from More → Pocket setup on every page.
-- Replace Qwen + Pocket only with a lightweight Piper + Pocket cloning mode. Preserve the balanced child/teen/adult quotas, check Pocket access before generating, and keep Qwen out of generation and refills in this mode. Existing modern-only selections migrate and regenerate once under the new provider mix.
-- Add an English voice mix of 50% children, 10% teenagers and 40% adults, with separate younger/older child quotas and reusable JIBO and SpeechOcean reference voices.
-- Publish new issue-watcher packages to `microWakeWordsV10` with lightweight Piper + Pocket cloning by default and the balanced child/teen/adult voice mix. Remove the catalog worker's Piper-only override while retaining the schema-v4 bundle format and existing catalog folders.
-- Stop all watcher training and TTS workers on Ctrl+C, termination, or terminal close, including detached GPU workers. Clean up workers when the watcher disappears, preserve interrupted jobs for recovery, and avoid restarting a launchd watcher after a clean stop.
-- Preserve the headless runner's Hugging Face login path before redirecting model caches, so Pocket can use previously authorized voice-cloning weights.
-- Add a main-page Pocket agreement button and guided browser sign-in, model download, and cloning verification. Show readiness on the Mac and guide users through setup before starting Pocket training.
-- Generate modern speech with Qwen and Pocket voice cloning; retain Piper-only and hybrid modes. Remove MOSS and Omni from active generation, validate final audio with speech checks, and bound voice/pitch/speed variation.
-- Keep source speakers together across training, validation and testing, including cloned takes, hard-negative phrases and wake-boundary examples. Limit extra pitch augmentation for the age-balanced corpus.
-- Regenerate obsolete MOSS/Omni and older voice-policy sample caches once, then reuse matching speech, reference datasets, features and calibration on later runs.
-- Mine confusing background speech from training data and run one bounded MicroWakeWord refinement pass. Compare validation recall, ambient false accepts and similar-phrase rejection before retaining a refined model; keep the baseline when it is better.
-- Reset the complete streaming interpreter between unrelated calibration recordings, preserve state within each recording, and prevent a detector that never wakes from winning calibration solely through zero false accepts.
-- Fix saved-version model links and relative artifact references so Tater and satellite downloads resolve the selected model correctly.
-- Show an overall pipeline overview with completed, current and remaining stages. Keep detailed logs in a popup, preserve progress after refresh, and add the compact Tater logo header.
-- Speed up Whisper reference checks on Apple Silicon with bounded CPU workers and per-worker thread limits. Choose concurrency from available CPU and memory resources, and retain compatible behavior on smaller Macs.
-- Package the new voice-mix, refinement and progress helpers in the macOS application. Keep saved wake words, recordings and published versions through the update.
+- Add guided Pocket agreement, Hugging Face browser sign-in, model download and voice-cloning verification. Keep sign-in and model setup inside the trainer, with no Terminal command or token copying required.
+- Hide the Pocket setup card once its model is ready; keep setup available under More → Pocket setup from every page. Check Pocket readiness before starting training that uses it.
+- Replace Qwen + Pocket only with lightweight Piper + Pocket cloning. Retain Piper-only and all-three modes, preserve the balanced English child/teen/adult quotas, and keep Qwen out of the lightweight mode and its refills.
+- Migrate old modern-only selections to Piper + Pocket and rebuild their generated corpus once for the changed provider mix. Reuse matching completed corpora, reference datasets and downloaded models on later runs.
+- Default issue watchers to Piper + Pocket cloning and publish their age-balanced packages in microWakeWordsV10. Keep the schema-v4 bundle format and existing catalog folders.
+- Stop detached training and TTS workers when the watcher quits, loses its terminal or disappears. Preserve interrupted jobs for recovery, release only owned locks, and avoid relaunching a cleanly stopped launchd watcher.
+- Preserve Hugging Face login locations when moving watcher caches. Keep private login files through app source updates and exclude credentials and downloaded models from app packages.
+- Link directly to Tater Wake Words for browsing and requesting models.
