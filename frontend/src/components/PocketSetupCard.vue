@@ -8,11 +8,12 @@ interface SetupStatus {
   verification_url?: string; user_code?: string; account?: string;
   local_access?: boolean;
 }
-const props = defineProps<{ language: string; open: boolean }>();
+const props = defineProps<{ language: string; open: boolean; showBanner: boolean }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
 const agreement = "https://huggingface.co/kyutai/pocket-tts";
 const state = ref<SetupStatus>({ stage: "not_ready", ready: false, busy: false });
 const dialog = ref<HTMLDialogElement | null>(null);
+const statusLoaded = ref(false);
 const sending = ref(false);
 const error = ref("");
 const copied = ref(false);
@@ -23,7 +24,7 @@ async function refresh(): Promise<void> {
   const language = props.language;
   try {
     const result = await getJson<SetupStatus>(endpoint("status"));
-    if (!disposed && language === props.language) state.value = result;
+    if (!disposed && language === props.language) { state.value = result; statusLoaded.value = true; error.value = ""; }
   } catch (cause) {
     if (!disposed) error.value = cause instanceof Error ? cause.message : "Pocket status is unavailable.";
   }
@@ -44,7 +45,7 @@ watch(() => props.open, async (open) => {
   if (open && !dialog.value?.open) { dialog.value?.showModal(); void refresh(); }
   else if (!open) dialog.value?.close();
 });
-watch(() => props.language, () => { error.value = ""; void refresh(); });
+watch(() => props.language, () => { statusLoaded.value = false; error.value = ""; void refresh(); });
 onMounted(() => {
   void refresh();
   timer = setInterval(() => { void refresh(); }, 2000);
@@ -54,9 +55,9 @@ onBeforeUnmount(() => { disposed = true; if (timer) clearInterval(timer); });
 </script>
 
 <template>
-  <section class="pocket-card" aria-label="Pocket voice setup">
+  <section v-if="showBanner && statusLoaded && !state.ready" class="pocket-card" aria-label="Pocket voice setup">
     <div class="pocket-description">
-      <div class="row"><strong>Pocket voice agreement</strong><span class="pill" :class="state.ready ? 'success' : 'warning'">{{ state.ready ? 'Ready on this Mac' : state.busy ? 'Setup in progress' : 'One-time setup required' }}</span></div>
+      <div class="row"><strong>Pocket voice agreement</strong><span class="pill" :class="state.ready ? 'success' : 'warning'">{{ state.ready ? 'Ready on this trainer' : state.busy ? 'Setup in progress' : 'One-time setup required' }}</span></div>
       <p>{{ state.ready ? 'Pocket’s cloning model is downloaded and ready for your training.' : 'To include Pocket’s cloned voices, accept its agreement and connect your Hugging Face account.' }}</p>
     </div>
     <div class="row pocket-actions">
@@ -75,7 +76,7 @@ onBeforeUnmount(() => { disposed = true; if (timer) clearInterval(timer); });
       <li><strong>Download and verify</strong><p>Already connected, or just accepted the agreement? Check access and download the cloning model. Matching downloads are reused.</p><button type="button" :disabled="state.busy || sending || state.local_access === false" @click="action('check')"><UiIcon name="download" />Check and download</button></li>
     </ol>
     <div class="pocket-result" role="status" aria-live="polite"><strong v-if="state.ready">✓ Pocket voice cloning is ready</strong><p>{{ error || state.message || 'Accept the agreement, then connect your account.' }}</p><small v-if="state.account">Connected as {{ state.account }}</small><progress v-if="state.busy && state.stage !== 'waiting'" aria-label="Preparing Pocket voice cloning" /></div>
-    <footer><button v-if="state.busy" type="button" class="danger" :disabled="sending" @click="action('cancel')">Cancel setup</button><button type="button" :class="state.ready ? 'primary' : ''" @click="emit('update:open', false)">{{ state.ready ? 'Done' : 'Close' }}</button></footer>
+    <footer><button v-if="state.busy && state.local_access !== false" type="button" class="danger" :disabled="sending" @click="action('cancel')">Cancel setup</button><button type="button" :class="state.ready ? 'primary' : ''" @click="emit('update:open', false)">{{ state.ready ? 'Done' : 'Close' }}</button></footer>
   </dialog>
 </template>
 

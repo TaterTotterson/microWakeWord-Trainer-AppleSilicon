@@ -1,3 +1,4 @@
+- Hide the Pocket setup card after its model is verified; keep agreement, sign-in and download controls available from More → Pocket setup on every page.
 - Replace Qwen + Pocket only with a lightweight Piper + Pocket cloning mode. Preserve the balanced child/teen/adult quotas, check Pocket access before generating, and keep Qwen out of generation and refills in this mode. Existing modern-only selections migrate and regenerate once under the new provider mix.
 - Add an English voice mix of 50% children, 10% teenagers and 40% adults, with separate younger/older child quotas and reusable JIBO and SpeechOcean reference voices.
 - Publish new issue-watcher packages to `microWakeWordsV10` with lightweight Piper + Pocket cloning by default and the balanced child/teen/adult voice mix. Remove the catalog worker's Piper-only override while retaining the schema-v4 bundle format and existing catalog folders.
