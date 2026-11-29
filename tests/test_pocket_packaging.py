@@ -39,7 +39,7 @@ class PocketPackagingTests(unittest.TestCase):
             root = Path(temporary)
             repo, output = root / "repo", root / "app-source"
             repo.mkdir(); output.mkdir()
-            retained = ["trainer_server.py", "pocket_setup.py", "watcher_process.py", "scripts_macos/pocket_setup_worker.py"]
+            retained = ["dataset_download.py", "trainer_server.py", "pocket_setup.py", "watcher_process.py", "scripts_macos/pocket_setup_worker.py"]
             private = [".env", ".env.local", ".netrc", "token", "stored_tokens", ".cache/huggingface/token", "tts-envs/pocket/model.safetensors"]
             for name in retained + private:
                 item = repo / name

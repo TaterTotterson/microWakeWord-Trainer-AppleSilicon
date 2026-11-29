@@ -41,6 +41,7 @@ UI_DEPENDENCIES=(
   "numpy>=1.24.0"
   "mlx-whisper"
   "faster-whisper>=1.0.0"
+  "av>=11,<19"
   "onnx-asr[hub]>=0.12.0"
 )
 
@@ -141,6 +142,35 @@ PY
     echo "📦 UI dependencies missing or stale → installing recorder dependencies"
     install_ui_deps
     record_dependency_fingerprint
+  fi
+fi
+
+# Faster Whisper still uses PyAV's metadata_errors argument, removed in
+# PyAV 19. Exercise its real decoder without downloading or loading a model.
+check_whisper_decoder() {
+  "${PY}" - <<'PYAV_CHECK'
+import io
+import wave
+from faster_whisper.audio import decode_audio
+
+buffer = io.BytesIO()
+with wave.open(buffer, "wb") as stream:
+    stream.setnchannels(1)
+    stream.setsampwidth(2)
+    stream.setframerate(16000)
+    stream.writeframes(b"\0\0" * 1600)
+buffer.seek(0)
+if decode_audio(buffer, sampling_rate=16000).size != 1600:
+    raise RuntimeError("Whisper audio decoder returned incomplete audio")
+PYAV_CHECK
+}
+
+if ! check_whisper_decoder >/dev/null 2>&1; then
+  echo "Whisper audio decoder is incompatible; repairing PyAV (models and training data are kept)"
+  "${PY}" -m pip install "av>=11,<19"
+  if ! check_whisper_decoder; then
+    echo "Whisper audio decoder self-check failed after repair; see the error above." >&2
+    exit 1
   fi
 fi
 

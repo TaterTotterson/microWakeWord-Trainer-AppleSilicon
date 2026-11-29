@@ -1,8 +1,5 @@
-- Add guided Pocket agreement, Hugging Face browser sign-in, model download and voice-cloning verification. Keep sign-in and model setup inside the trainer, with no Terminal command or token copying required.
-- Hide the Pocket setup card once its model is ready; keep setup available under More → Pocket setup from every page. Check Pocket readiness before starting training that uses it.
-- Replace Qwen + Pocket only with lightweight Piper + Pocket cloning. Retain Piper-only and all-three modes, preserve the balanced English child/teen/adult quotas, and keep Qwen out of the lightweight mode and its refills.
-- Migrate old modern-only selections to Piper + Pocket and rebuild their generated corpus once for the changed provider mix. Reuse matching completed corpora, reference datasets and downloaded models on later runs.
-- Default issue watchers to Piper + Pocket cloning and publish their age-balanced packages in microWakeWordsV10. Keep the schema-v4 bundle format and existing catalog folders.
-- Stop detached training and TTS workers when the watcher quits, loses its terminal or disappears. Preserve interrupted jobs for recovery, release only owned locks, and avoid relaunching a cleanly stopped launchd watcher.
-- Preserve Hugging Face login locations when moving watcher caches. Keep private login files through app source updates and exclude credentials and downloaded models from app packages.
-- Link directly to Tater Wake Words for browsing and requesting models.
+- Automatically retry interrupted training-data downloads up to four times per source, use configured fallback mirrors, and replace incomplete or damaged cached files without manual cleanup.
+- Validate complete ZIP/TAR archives, downloaded file lengths, WAV headers, and pinned dataset checksums before using a download. Publish completed downloads atomically and reuse verified caches.
+- Recover interrupted dataset preparation while retaining completed audio and features. Write converted WAVs atomically and keep completed negative-dataset counts so later runs do not repeat successful work.
+- Apply download recovery across AudioSet (including its streaming fallback), FMA, CHiME-Home, room impulse responses, negative training features, JIBO/SpeechOcean references, and the shared openWakeWord/NanoWakeWord feature bank.
+- Fix the Whisper/PyAV audio-decoder incompatibility on fresh installs. Use the compatible PyAV range, test real WAV decoding at startup, and automatically repair affected recorder environments while preserving downloaded models and training data.

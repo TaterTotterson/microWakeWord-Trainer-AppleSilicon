@@ -20,9 +20,9 @@ models on your Apple Silicon Mac, with a per-word **wake-boundary model**
 for compatible satellites. Use the guided UI to add recordings, train, compare
 versions, and copy the JSON links for your devices.
 
-## Release 48.1
+## Release 48.2
 
-Guided Pocket agreement and sign-in, lightweight Piper + Pocket cloning, automatic setup-card cleanup, and safer watcher shutdown and cache handling. See [what changed](WHATS_NEW.md) for all updates and fixes.
+Automatic recovery from interrupted dataset downloads and damaged archives, plus Whisper audio-decoder compatibility checks and repair. See [what changed](WHATS_NEW.md) for all updates and fixes.
 
 Choose **Piper + Pocket · lightweight cloning** for reference cloning without Qwen, **Qwen + Pocket + Piper** for all three providers, or **Piper only** for the legacy route. Both cloning modes preserve the balanced English child/teen/adult voice mix.
 
@@ -59,6 +59,11 @@ The first training run downloads models and datasets and can take extra time
 and substantial disk space. Later runs reuse the cached files. To use an
 external drive, choose **Data & storage → Change Folder…** or **Change Data
 Folder…** from the menu bar. The app copies and verifies your data before switching.
+
+Dataset downloads retry automatically and replace incomplete or damaged cached
+files. Completed data is kept if preparation is interrupted. If all retries
+fail, check the connection and start training again; no manual file deletion
+is needed.
 
 ## Choose what to train
 

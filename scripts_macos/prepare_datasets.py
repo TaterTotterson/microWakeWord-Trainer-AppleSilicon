@@ -9,8 +9,6 @@ import json
 import subprocess
 import sys
 import tarfile
-import time
-import urllib.request
 import urllib.parse
 import zipfile
 from pathlib import Path
@@ -19,6 +17,12 @@ import scipy.io.wavfile
 import soundfile as sf
 import librosa
 from tqdm import tqdm
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from dataset_download import (ensure_download, fetch_json as download_json,
+                              retry_dataset, dataset_ready, begin_dataset, finish_dataset)
 
 # Optional: keep thread pressure low
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -32,72 +36,18 @@ if hasattr(sys.stderr, "reconfigure"):
 # -----------------------------
 # Small helpers
 # -----------------------------
-def sh(cmd: str) -> int:
-    """Run a shell command; return exit code (macOS-safe)."""
-    return subprocess.call(cmd, shell=True)
-
-def curl(url: str, dst: Path, attempts: int = 4, backoff_s: float = 2.0) -> int:
-    """Download via curl -L with a few retries for transient network failures."""
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    for attempt in range(1, attempts + 1):
-        rc = sh(
-            "curl -L --fail "
-            "--connect-timeout 20 --speed-time 60 --speed-limit 1024 "
-            f"-o '{dst}' '{url}'"
-        )
-        if rc == 0 and dst.exists() and dst.stat().st_size > 0:
-            return 0
-        if dst.exists():
-            try:
-                dst.unlink()
-            except Exception:
-                pass
-        if attempt < attempts:
-            print(f"   Retry {attempt}/{attempts - 1} after download failure...")
-            time.sleep(backoff_s * attempt)
-    return rc
-
-def download_first_available(urls: list[str], dst: Path, label: str, attempts: int = 4):
-    """Try multiple URLs until one succeeds with a non-empty file."""
-    last_error = None
-    for url in urls:
-        print(f"⬇️ {label}")
-        rc = curl(url, dst, attempts=attempts)
-        if rc == 0 and dst.exists() and dst.stat().st_size > 0:
-            return
-        last_error = f"download failed from {url}"
-        if dst.exists():
-            try:
-                dst.unlink()
-            except Exception:
-                pass
-    raise RuntimeError(last_error or f"download failed for {label}")
-
 def ensure_nonempty_download(url: str, dst: Path, label: str):
-    """Download a file if missing/empty and fail loudly on bad downloads."""
-    if dst.exists() and dst.stat().st_size > 0:
-        return
-    if dst.exists():
-        dst.unlink()
-    download_first_available([url], dst, label)
-
-def is_valid_zip(src: Path) -> bool:
-    return src.exists() and src.stat().st_size > 0 and zipfile.is_zipfile(src)
+    ensure_download(url, dst, label=label)
 
 def ensure_zip_download(urls: list[str], dst: Path, label: str, attempts: int = 4):
-    if is_valid_zip(dst):
-        return
-    if dst.exists():
-        try:
-            dst.unlink()
-        except Exception:
-            pass
-    download_first_available(urls, dst, label, attempts=attempts)
+    ensure_download(urls, dst, label=label, kind="zip", attempts=attempts)
 
 def write_wav(dst: Path, data: np.ndarray, sr: int):
     dst.parent.mkdir(parents=True, exist_ok=True)
     x = np.clip(data, -1.0, 1.0)
-    scipy.io.wavfile.write(dst, sr, (x * 32767).astype(np.int16))
+    partial = dst.with_name(dst.name + ".partial")
+    scipy.io.wavfile.write(partial, sr, (x * 32767).astype(np.int16))
+    partial.replace(dst)
 
 def extract_zip_with_python(src: Path, dst: Path, label: str, member_filter=None):
     """Extract ZIP archives with Python for compatibility with newer ZIP formats."""
@@ -122,9 +72,7 @@ def is_openslr_simulated_rir_member(name: str) -> bool:
     return normalized.lower().endswith(".wav") and "/simulated_rirs/" in normalized.lower()
 
 def fetch_json(url: str, timeout_s: int = 30) -> dict:
-    request = urllib.request.Request(url, headers={"User-Agent": "WakeWordTrainer/1.0"})
-    with urllib.request.urlopen(request, timeout=timeout_s) as response:
-        return json.loads(response.read().decode("utf-8"))
+    return download_json(url, timeout=timeout_s)
 
 def download_hf_mit_rirs(dst: Path) -> int:
     repo_id = "TaterTotterson/MIT_environmental_impulse_responses"
@@ -143,15 +91,12 @@ def download_hf_mit_rirs(dst: Path) -> int:
     skipped = 0
     for rel in tqdm(files, desc="Download MIT RIRs", unit="file"):
         target = dst / rel
-        if target.exists() and target.stat().st_size > 0:
-            skipped += 1
-            continue
+        reused = target.exists()
         encoded = urllib.parse.quote(rel, safe="/")
         url = f"https://huggingface.co/datasets/{repo_id}/resolve/main/{encoded}"
-        rc = curl(url, target)
-        if rc != 0 or not target.exists() or target.stat().st_size == 0:
-            raise RuntimeError(f"download failed for {rel}")
-        downloaded += 1
+        ensure_download(url, target, label=f"MIT RIR {rel}", kind="wav")
+        skipped += int(reused)
+        downloaded += int(not reused)
 
     print(f"✅ Hugging Face MIT RIR download complete ({downloaded} downloaded, {skipped} reused)")
     return len(files)
@@ -170,7 +115,7 @@ def extract_tar_with_progress(src: Path, dst: Path, label: str, mode: str = "r:*
     except Exception as exc:
         raise RuntimeError(f"Tar extraction failed for {label}") from exc
 
-def convert_audioset_from_dataset_api(audioset_out: Path):
+def _convert_audioset_from_dataset_api(audioset_out: Path):
     """Fallback for current Hugging Face AudioSet layout (Parquet-backed dataset)."""
     try:
         from datasets import load_dataset
@@ -237,6 +182,9 @@ def convert_audioset_from_dataset_api(audioset_out: Path):
         (audioset_out / "audioset_corrupted_files.log").write_text("\n".join(audioset_bad))
     print(f"✅ AudioSet complete via datasets API ({ok} ok, {skipped} skipped, {len(audioset_bad)} failed)")
 
+def convert_audioset_from_dataset_api(audioset_out: Path):
+    retry_dataset(lambda: _convert_audioset_from_dataset_api(audioset_out), label="AudioSet")
+
 # ============================================================
 # Room impulse responses (MIT environmental RIRs, always resample to 16 kHz mono)
 # ============================================================
@@ -246,7 +194,8 @@ rir_out = Path("mit_rirs")
 rir_out.mkdir(exist_ok=True)
 RIR_MIN_READY_FILES = 200
 
-if sum(1 for _ in rir_out.rglob("*.wav")) < RIR_MIN_READY_FILES:
+if (rir_out / ".preparing").exists() or sum(1 for _ in rir_out.rglob("*.wav")) < RIR_MIN_READY_FILES:
+    begin_dataset(rir_out)
     try:
         print("⬇️ MIT environmental impulse responses from Hugging Face…")
         try:
@@ -286,9 +235,10 @@ if sum(1 for _ in rir_out.rglob("*.wav")) < RIR_MIN_READY_FILES:
                 bad.append(f"{p}:{e}")
         if bad:
             (rir_out / "mit_rir_corrupted_files.log").write_text("\n".join(bad))
+        finish_dataset(rir_out)
         print(f"✅ RIR data ready ({normalized} files normalized to 16 kHz, {len(bad)} failed)")
     except Exception as e:
-        print(f"❌ RIR preparation failed: {e}")
+        raise RuntimeError(f"RIR preparation failed: {e}") from e
 else:
     print("✅ mit_rirs exists; skipping.")
 
@@ -300,9 +250,10 @@ audioset_dir = Path("audioset"); audioset_dir.mkdir(exist_ok=True)
 audioset_out = Path("audioset_16k"); audioset_out.mkdir(exist_ok=True)
 
 # ✅ skip if already prepared
-if any(audioset_out.rglob("*.wav")):
+if dataset_ready(audioset_out):
     print("✅ audioset_16k exists; skipping.")
 else:
+    begin_dataset(audioset_out)
     # Known commits around the conversion period; we probe to find one still serving FLAC tars
     REV_CANDIDATES = [
         "6762f044d1c88619c7f2006486036192128fb07e",
@@ -321,7 +272,7 @@ else:
         for rev in REV_CANDIDATES:
             for pat in TAR_PATTERNS:
                 probe = f"https://huggingface.co/datasets/agkphysics/AudioSet/resolve/{rev}/{pat.format(idx=0)}"
-                rc = sh(f"curl -I -L --fail -s '{probe}' > /dev/null")
+                rc = subprocess.call(["curl", "-I", "-L", "--fail", "-s", "--connect-timeout", "15", "--max-time", "30", "--retry", "2", probe], stdout=subprocess.DEVNULL)
                 if rc == 0:
                     return rev, pat
         return None, None
@@ -340,16 +291,8 @@ else:
             url = f"https://huggingface.co/datasets/agkphysics/AudioSet/resolve/{rev}/{rel}"
             fname = rel.split("/")[-1]
             out_tar = audioset_dir / fname
-            if not out_tar.exists():
-                print(f"⬇️ {fname}")
-                rc = curl(url, out_tar)
-                if rc != 0:
-                    print(f"⚠️ Could not fetch {fname} at rev {rev}; continuing.")
-                    continue
-                try:
-                    extract_tar_with_progress(out_tar, audioset_dir, fname)
-                except RuntimeError:
-                    print(f"⚠️ tar extract failed for {fname}; continuing.")
+            ensure_download(url, out_tar, label=fname, kind="tar")
+            extract_tar_with_progress(out_tar, audioset_dir, fname)
 
         # Convert all FLAC → 16k mono WAV, skipping bad files
         print("🔎 Scanning extracted AudioSet FLAC files (please wait)…")
@@ -360,6 +303,8 @@ else:
         for p in tqdm(flacs, desc="AudioSet→WAV (resample 16k mono)"):
             try:
                 # librosa handles decode + resample + mono in one step
+                if (audioset_out / (p.stem + ".wav")).exists():
+                    continue
                 y, _ = librosa.load(p, sr=16000, mono=True)
                 if y.size == 0:
                     raise ValueError("empty audio")
@@ -376,33 +321,34 @@ else:
 # ============================================================
 # FMA xsmall (resample to 16 kHz mono, skip bad files)
 # ============================================================
+finish_dataset(audioset_out)
 print("\n=== FMA xsmall ===")
 fma_zip_dir = Path("fma"); fma_zip_dir.mkdir(exist_ok=True)
 fma_out = Path("fma_16k"); fma_out.mkdir(exist_ok=True)
 
 # ✅ skip if already prepared
-if any(fma_out.rglob("*.wav")):
+if dataset_ready(fma_out):
     print("✅ fma_16k exists; skipping.")
 else:
+    begin_dataset(fma_out)
     zipname = "fma_small.zip"
     zipurls = [
         "https://os.unil.cloud.switch.ch/fma/fma_small.zip",
         "https://huggingface.co/datasets/mchl914/fma_xsmall/resolve/main/fma_xs.zip",
     ]
     zipout  = fma_zip_dir / zipname
-    extracted_fma_dir = fma_zip_dir / "fma_small"
-    if not zipout.exists():
-        download_first_available(zipurls, zipout, zipname)
-    if not extracted_fma_dir.exists() or not any(extracted_fma_dir.rglob("*.mp3")):
-        extract_zip_with_python(zipout, fma_zip_dir, "FMA zip")
+    ensure_zip_download(zipurls, zipout, zipname)
+    extract_zip_with_python(zipout, fma_zip_dir, "FMA zip")
 
     print("🔎 Scanning extracted FMA audio files (please wait)…")
-    mp3s = list(extracted_fma_dir.rglob("*.mp3"))
+    mp3s = list(fma_zip_dir.rglob("*.mp3"))
     print(f"🎵 FMA mp3 count: {len(mp3s)}")
     fma_bad = []
     ok = 0
     for p in tqdm(mp3s, desc="FMA→WAV (resample 16k mono)"):
         try:
+            if (fma_out / (p.stem + ".wav")).exists():
+                continue
             y, _ = librosa.load(p, sr=16000, mono=True)
             if y.size == 0:
                 raise ValueError("empty audio")
@@ -419,32 +365,25 @@ else:
 # ============================================================
 # CHiME-Home (resample to 16 kHz mono, skip bad files)
 # ============================================================
+finish_dataset(fma_out)
 print("\n=== CHiME-Home ===")
 chime_tar_dir = Path("chime"); chime_tar_dir.mkdir(exist_ok=True)
 chime_out = Path("chime_16k"); chime_out.mkdir(exist_ok=True)
 
-if any(chime_out.rglob("*.wav")):
+if dataset_ready(chime_out):
     print("✅ chime_16k exists; skipping.")
 else:
+    begin_dataset(chime_out)
     tar_filename = "chime_home.tar.gz"
     tar_url = "https://archive.org/download/chime-home/chime_home.tar.gz"
     tar_path = chime_tar_dir / tar_filename
 
     ensure_nonempty_download(tar_url, tar_path, tar_filename)
 
-    try:
-        extract_tar_with_progress(tar_path, chime_tar_dir, tar_filename, "r:gz")
-    except (RuntimeError, tarfile.ReadError) as exc:
-        try:
-            tar_path.unlink()
-        except Exception:
-            pass
-        raise RuntimeError(
-            f"{tar_filename} was empty or invalid. It has been removed so the next run can re-download it."
-        ) from exc
+    extract_tar_with_progress(tar_path, chime_tar_dir, tar_filename, "r:gz")
 
-    # Remove the tar file to save space
-    tar_path.unlink()
+    # Keep the verified archive until conversion finishes so an interrupted
+    # preparation can recover without downloading the archive again.
 
     # Find all wav files in the chime directory (*.48kHz.wav format)
     print("🔎 Scanning extracted CHiME WAV files (please wait)…")
@@ -454,6 +393,8 @@ else:
     corrupt = []
     for p in tqdm(wavs, desc="CHiME→16k WAV"):
         try:
+            if (chime_out / (p.stem + ".wav")).exists():
+                continue
             y, _ = librosa.load(p, sr=16000, mono=True)
             if y.size == 0:
                 raise ValueError("empty audio")
@@ -466,4 +407,6 @@ else:
         Path("chime_corrupted_files.log").write_text("\n".join(corrupt))
     print(f"✅ CHiME complete (handled {len(corrupt)} corrupt files)")
 
+finish_dataset(chime_out)
+(chime_tar_dir / "chime_home.tar.gz").unlink(missing_ok=True)
 print("\n✅ Dataset prep complete!")
