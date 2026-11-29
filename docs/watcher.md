@@ -14,7 +14,10 @@ including the boundary-model metadata, and keeps a separate `.esphome.json`
 for ESPHome microWakeWord. New packages go into `microWakeWordsV10`, which is
 created automatically by the issue worker. This catalog generation uses the
 trainer's balanced English voice mix: 50% children, 10% teenagers, and 40% adults
-in modern/hybrid mode. Existing V8 and V9 packages remain in their original folders.
+in modern/hybrid mode. The watcher defaults to hybrid TTS with Piper, Qwen, and
+Pocket; Qwen and Pocket generate the child/teen reference voices. The catalog
+worker honors these settings instead of forcing Piper-only generation. Existing
+V8 and V9 packages remain in their original folders.
 
 Restart an already-running watcher after updating it so it loads the V10 default.
 An explicit `MW_CATALOG_DIR` override still selects the requested folder.
@@ -114,6 +117,10 @@ Useful overrides include:
 - `MW_POLL_SECONDS=60` — issue polling interval.
 - `MW_CATALOG_REPO_DIR=/path/to/checkout` — dedicated catalog checkout.
 - `MW_CATALOG_DIR=microWakeWordsV10` — destination schema-v4 catalog folder.
+- `MWW_TTS_MODE=hybrid` — Piper + Qwen + Pocket (default); `modern` selects
+  Qwen + Pocket, and `piper` selects Piper only.
+- `MWW_CHILD_VOICE_MIX=balanced` — balanced English child/teen/adult voices
+  (default); `off` disables age quotas.
 - `TATER_WAKE_TMP_ROOT=/path/to/temp` — temp files, caches, and watcher state.
 - `TATER_WAKE_DATA_DIR=/path/to/data` — persistent trainer datasets.
 - `MW_WATCHER_ID=mac-studio` — optional readable identity; each Mac receives a
