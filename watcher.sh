@@ -12,7 +12,7 @@ set -o pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export PATH="${PATH:-}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-if [[ -f "$ROOT_DIR/.env" ]]; then
+if [[ "${MW_APP_WORKER:-0}" != "1" && -f "$ROOT_DIR/.env" ]]; then
   set -a
   # shellcheck disable=SC1091
   source "$ROOT_DIR/.env"
@@ -641,6 +641,10 @@ recover_catalog_package() {
 
 run_issue_worker() {
   local issue_number="$1" event_file="$2" log_file="$3"
+  local job_command=(/bin/bash scripts/train_issue_wake_word.sh)
+  if [[ "${MW_APP_WORKER:-0}" == "1" ]]; then
+    job_command=("${MW_APP_PYTHON:-python3}" "$ROOT_DIR/community_job.py")
+  fi
 
   (
     cd "$MW_CATALOG_REPO_DIR" || exit 1
@@ -661,7 +665,7 @@ run_issue_worker() {
     export MW_JOB_LOG="$log_file"
     exec python3 "$PROCESS_TOOL" --parent-pid "$WATCHER_PID" \
       --grace-seconds "$MW_STOP_GRACE_SECONDS" -- \
-      /bin/bash scripts/train_issue_wake_word.sh
+      "${job_command[@]}"
   ) &
   CHILD_PID=$!
 
@@ -836,6 +840,9 @@ while [[ $STOP_REQUESTED -eq 0 ]]; do
 
       run_rc=0
       run_issue "$issue_number" "$phrase" "$safe_word" || run_rc=$?
+      if [[ "${MW_MAX_JOBS:-0}" == "1" && $run_rc -ne 76 ]]; then
+        break
+      fi
       if [[ $run_rc -eq 75 ]]; then
         log "Catalog synchronization or GitHub access is not ready; deferring the remaining requests"
         break

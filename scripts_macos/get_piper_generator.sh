@@ -62,7 +62,7 @@ if ! piper_generator_project_ready; then
 fi
 
 echo "📦 Installing piper-sample-generator in editable mode…"
-"$PYTHON" -m pip install -q -e ./piper-sample-generator
+"$PYTHON" -m pip install -q -e "$(cd piper-sample-generator && pwd -P)"
 
 # Torch/torchaudio for Mac (MPS works out of the box on Apple Silicon wheels)
 "$PYTHON" -m pip install -q "torch==${TORCH_VERSION}" "torchaudio==${TORCHAUDIO_VERSION}"

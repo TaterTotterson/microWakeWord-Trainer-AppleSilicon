@@ -673,7 +673,7 @@ private final class BackendManager {
         }
 
         let knownDataNames: Set<String> = [
-            ".cache", ".venv", ".wake_word_samples.build",
+            "community-training", ".cache", ".venv", ".wake_word_samples.build",
             "audioset", "audioset_16k", "auto_train_config.json", "auto_train_models",
             "auto_train_state.json", "boundary_negative_features", "boundary_negative_samples",
             "boundary_training_parameters.yaml", "captured_audio", "mined_hard_negatives", "mined_hard_negatives.building", "child-voices", "chime", "chime_16k",
@@ -978,6 +978,7 @@ private final class BackendManager {
             ".agents/",
             ".codex/",
             ".cache/",
+            "community-training/",
             ".env",
             ".env.*",
             ".netrc",

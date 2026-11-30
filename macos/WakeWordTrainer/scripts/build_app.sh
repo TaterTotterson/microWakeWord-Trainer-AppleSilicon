@@ -33,6 +33,7 @@ rsync -a --delete \
   --exclude='.agents/' \
   --exclude='.codex/' \
   --exclude='.cache/' \
+  --exclude='community-training/' \
   --exclude='.env' \
   --exclude='.env.*' \
   --exclude='.netrc' \

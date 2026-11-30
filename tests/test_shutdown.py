@@ -147,6 +147,10 @@ class ShutdownTests(unittest.TestCase):
             trainer.TRAINING_THREAD = original_thread
 
     def test_active_training_process_group_stops_during_shutdown(self):
+        # This process-lifecycle test must not wait for a live voice catalog.
+        catalog = patch.object(trainer, "_ensure_non_english_language_voices", return_value=None)
+        catalog.start()
+        self.addCleanup(catalog.stop)
         original_root = trainer.ROOT_DIR
         original_data = trainer.DATA_DIR
         original_script = trainer.TRAIN_SCRIPT

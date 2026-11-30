@@ -20,8 +20,9 @@ class PocketPackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             source, target = Path(temporary) / "source", Path(temporary) / "installed"
             source.mkdir(); target.mkdir()
-            private = [".env", ".env.local", ".netrc", "token", "stored_tokens"]
+            private = ["community-training/auth/gh/hosts.yml", "community-training/state.json", ".env", ".env.local", ".netrc", "token", "stored_tokens"]
             for name in private:
+                (target / name).parent.mkdir(parents=True, exist_ok=True)
                 (target / name).write_text("user-owned fixture")
             (source / "pocket_setup.py").write_text("updated source")
             (target / "obsolete.py").write_text("old source")
@@ -39,8 +40,8 @@ class PocketPackagingTests(unittest.TestCase):
             root = Path(temporary)
             repo, output = root / "repo", root / "app-source"
             repo.mkdir(); output.mkdir()
-            retained = ["dataset_download.py", "trainer_server.py", "pocket_setup.py", "watcher_process.py", "scripts_macos/pocket_setup_worker.py"]
-            private = [".env", ".env.local", ".netrc", "token", "stored_tokens", ".cache/huggingface/token", ".cache/huggingface/pocket-setup/.cloning-ready-en.json", "tts-envs/pocket/model.safetensors"]
+            retained = ["community_api.py", "community_job.py", "community_storage.py", "community_worker.py", "watcher.sh", "watcher_claims.sh", "dataset_download.py", "trainer_server.py", "pocket_setup.py", "watcher_process.py", "scripts_macos/pocket_setup_worker.py"]
+            private = ["community-training/auth/gh/hosts.yml", "community-training/state.json", ".env", ".env.local", ".netrc", "token", "stored_tokens", ".cache/huggingface/token", ".cache/huggingface/pocket-setup/.cloning-ready-en.json", "tts-envs/pocket/model.safetensors"]
             for name in retained + private:
                 item = repo / name
                 item.parent.mkdir(parents=True, exist_ok=True)

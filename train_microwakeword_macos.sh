@@ -281,9 +281,10 @@ FLATBUFFERS_VERSION="${FLATBUFFERS_VERSION:-23.5.26}"
 TORCH_VERSION="${TORCH_VERSION:-2.9.0}"
 TORCHAUDIO_VERSION="${TORCHAUDIO_VERSION:-${TORCH_VERSION}}"
 
-if [[ ! -d ".venv" ]]; then
+if [[ ! -x ".venv/bin/python" ]]; then
   echo "🧪 Creating ARM64 venv with $PYTHON_BIN"
-  arch -arm64 "$PYTHON_BIN" -m venv .venv
+  mkdir -p .venv
+  arch -arm64 "$PYTHON_BIN" -m venv "$(cd .venv && pwd -P)"
 fi
 
 # Use the environment directly instead of sourcing bin/activate. Python's
@@ -435,7 +436,7 @@ PY
 "$PY" -m pip install -q datasets librosa scipy numpy tqdm pyyaml requests ipython jupyter silero-vad || true
 
 # microWakeWord source (editable)
-if [[ ! -d "micro-wake-word" ]]; then
+if [[ ! -d "micro-wake-word/.git" ]]; then
   echo "⬇️ Cloning microWakeWord…"
   git clone https://github.com/TaterTotterson/micro-wake-word.git >/dev/null
 else
@@ -443,7 +444,7 @@ else
   (cd micro-wake-word && git pull --ff-only origin main || true)
 fi
 
-"$PY" -m pip install -q -e ./micro-wake-word || true
+"$PY" -m pip install -q -e "$(cd micro-wake-word && pwd -P)" || true
 
 # Piper contributes adult voices in both cloning modes and the legacy route.
 if [[ "$TTS_MODE" == "piper" ]]; then

@@ -356,6 +356,58 @@ def pocket_setup_action(action: str, request: Request, language: str = "en"):
     except RuntimeError as error:
         return JSONResponse({"error": str(error)}, status_code=409)
 
+
+# The app worker reserves the same machine slot as personal training. Its server
+# instance and word outputs live in a supervised, isolated subprocess.
+from community_api import install_community_routes, acquire_file_slot, release_file_slot
+_COMMUNITY_RESERVED = False
+
+
+def _community_acquire_slot():
+    global _COMMUNITY_RESERVED
+    # Use the same lock order as personal training and dataset deletion.
+    with DATA_MANAGEMENT_LOCK:
+        with STATE_LOCK:
+            if STATE["training"]["running"] or _COMMUNITY_RESERVED:
+                return None
+            slot = acquire_file_slot(COMMUNITY_TRAINING_LOCK)
+            if slot is not None:
+                _COMMUNITY_RESERVED = True
+            return slot
+
+
+def _community_release_slot(slot):
+    global _COMMUNITY_RESERVED
+    release_file_slot(slot)
+    with STATE_LOCK:
+        _COMMUNITY_RESERVED = False
+
+
+def _community_readiness(tts_mode):
+    if tts_mode != "piper" and not _pocket_setup().status("en")["ready"]:
+        return "Finish Pocket setup in More before enabling community training."
+    if (ROOT_DIR / "cli").is_dir():
+        try:
+            result = subprocess.run([sys.executable, "-c",
+                "import ctypes; d=ctypes.CDLL('libcuda.so.1'); "
+                "r=d.cuInit(0); n=ctypes.c_int(); "
+                "r=r or d.cuDeviceGetCount(ctypes.byref(n)); "
+                "raise SystemExit(0 if r == 0 and n.value > 0 else 1)"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12)
+            if result.returncode:
+                return "NVIDIA CUDA is unavailable. Restore GPU access before enabling the worker."
+        except (OSError, subprocess.TimeoutExpired):
+            return "NVIDIA CUDA is unavailable. Check the host driver and container GPU access."
+    return ""
+
+
+COMMUNITY_TRAINING_LOCK = TRAINING_LOCK_FILE
+_community_worker = install_community_routes(
+    app, ROOT_DIR, DATA_DIR, acquire_slot=_community_acquire_slot,
+    release_slot=_community_release_slot, readiness=_community_readiness,
+    local_only=True,
+)
+
 # Invalidation covers satellite uploads and changes made in other open tabs.
 # Training snapshots are read directly from memory, without scanning datasets.
 _UI_LIVE_LOCK = threading.Lock()
@@ -618,7 +670,7 @@ def _delete_managed_data_item(item_id: str) -> Dict[str, Any]:
     paths = [Path(path) for path in definition["paths"]]
     with DATA_MANAGEMENT_LOCK:
         with STATE_LOCK:
-            if STATE["training"]["running"]:
+            if STATE["training"]["running"] or _COMMUNITY_RESERVED:
                 raise RuntimeError("Stop training before deleting trainer data.")
         with AUTO_TRAIN_LOCK:
             if AUTO_TRAIN_RUNTIME.get("review_running"):
@@ -2533,7 +2585,7 @@ def _start_auto_training() -> Dict[str, Any]:
     )
     with DATA_MANAGEMENT_LOCK:
         with STATE_LOCK:
-            if STATE["training"]["running"]:
+            if STATE["training"]["running"] or _COMMUNITY_RESERVED:
                 return {"ok": False, "error": "Training already running."}
             try:
                 training_lock = _try_acquire_training_run_lock()
@@ -5122,7 +5174,7 @@ def publish_saved_wake_word(safe_word: str, run_id: str):
     try:
         with DATA_MANAGEMENT_LOCK:
             with STATE_LOCK:
-                if STATE["training"]["running"]:
+                if STATE["training"]["running"] or _COMMUNITY_RESERVED:
                     return JSONResponse({"ok": False, "error": "Wait for training to finish before changing the published version."}, status_code=409)
                 lock = _try_acquire_training_run_lock()
                 if lock is None:
@@ -5235,7 +5287,7 @@ def train_now(payload: Dict[str, Any] = None):
         takes_received = int(STATE["takes_received"])
         speakers_total = int(STATE["speakers_total"])
         takes_per_speaker = int(STATE["takes_per_speaker"])
-        training_running = bool(STATE["training"]["running"])
+        training_running = bool(STATE["training"]["running"] or _COMMUNITY_RESERVED)
 
     takes_total = speakers_total * takes_per_speaker
 
@@ -5262,7 +5314,7 @@ def train_now(payload: Dict[str, Any] = None):
 
     with DATA_MANAGEMENT_LOCK:
         with STATE_LOCK:
-            if STATE["training"]["running"]:
+            if STATE["training"]["running"] or _COMMUNITY_RESERVED:
                 return JSONResponse({"ok": False, "error": "Training already running"}, status_code=400)
             try:
                 training_lock = _try_acquire_training_run_lock()
@@ -5348,7 +5400,7 @@ def train_openwakeword_only(payload: Dict[str, Any] = None):
     with STATE_LOCK:
         active_safe_word = str(STATE.get("safe_word") or "").strip()
         raw_phrase = str(STATE.get("raw_phrase") or "").strip()
-        training_running = bool(STATE["training"]["running"])
+        training_running = bool(STATE["training"]["running"] or _COMMUNITY_RESERVED)
     safe_word = safe_name(str(payload.get("safe_word") or active_safe_word))
     if training_running:
         return JSONResponse({"ok": False, "error": "Training already running"}, status_code=400)
@@ -5363,7 +5415,7 @@ def train_openwakeword_only(payload: Dict[str, Any] = None):
 
     with DATA_MANAGEMENT_LOCK:
         with STATE_LOCK:
-            if STATE["training"]["running"]:
+            if STATE["training"]["running"] or _COMMUNITY_RESERVED:
                 return JSONResponse({"ok": False, "error": "Training already running"}, status_code=400)
             try:
                 training_lock = _try_acquire_training_run_lock()
@@ -5412,7 +5464,7 @@ def revalidate_nanowakeword(payload: Dict[str, Any] = None):
     with STATE_LOCK:
         active_safe_word = str(STATE.get("safe_word") or "").strip()
         raw_phrase = str(STATE.get("raw_phrase") or "").strip()
-        if STATE["training"]["running"]:
+        if STATE["training"]["running"] or _COMMUNITY_RESERVED:
             return JSONResponse({"ok": False, "error": "Training already running"}, status_code=400)
     safe_word = safe_name(str(payload.get("safe_word") or active_safe_word))
     candidate_root = DATA_DIR / "nanowakeword" / "output" / architecture / safe_word

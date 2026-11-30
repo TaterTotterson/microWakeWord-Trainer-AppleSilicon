@@ -53,3 +53,6 @@ frontend/node_modules/
 # Python cache/bytecode
 __pycache__/
 *.py[cod]
+
+# Private community worker login, history, and job workspaces
+community-training/

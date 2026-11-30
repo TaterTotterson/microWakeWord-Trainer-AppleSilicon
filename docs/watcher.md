@@ -14,9 +14,8 @@ including the boundary-model metadata, and keeps a separate `.esphome.json`
 for ESPHome microWakeWord. New packages go into `microWakeWordsV10`, which is
 created automatically by the issue worker. This catalog generation uses the
 trainer's balanced English voice mix: 50% children, 10% teenagers, and 40% adults
-in Piper + Pocket or hybrid mode. The watcher defaults to lightweight Piper +
-Pocket TTS; Pocket clones the child/teen reference voices, with no Qwen load or
-fallback. Hybrid mode remains available for all three providers. The catalog
+in Piper + Pocket or hybrid mode. The watcher defaults to hybrid Qwen + Pocket + Piper TTS. The lighter
+Piper + Pocket mode remains available without a Qwen load or fallback. The catalog
 worker honors these settings instead of forcing Piper-only generation. Existing
 V8 and V9 packages remain in their original folders.
 
