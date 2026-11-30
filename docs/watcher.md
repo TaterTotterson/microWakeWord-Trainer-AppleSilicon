@@ -150,8 +150,8 @@ Useful overrides include:
 - `MW_POLL_SECONDS=60` — issue polling interval.
 - `MW_CATALOG_REPO_DIR=/path/to/checkout` — dedicated catalog checkout.
 - `MW_CATALOG_DIR=microWakeWordsV10` — destination schema-v4 catalog folder.
-- `MWW_TTS_MODE=piper_pocket` — Piper + Pocket lightweight cloning (default);
-  `hybrid` selects Piper + Qwen + Pocket, and `piper` selects Piper only. The old
+- `MWW_TTS_MODE=hybrid` — Qwen + Pocket + Piper (default);
+  `piper_pocket` selects lightweight Piper + Pocket cloning, and `piper` selects Piper only. The old
   `modern` value migrates to `piper_pocket`. Restart an updated watcher after its
   current job finishes to use the new default; an explicit environment override
   keeps the selected mode.
