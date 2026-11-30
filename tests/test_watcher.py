@@ -20,6 +20,7 @@ class WatcherTests(unittest.TestCase):
         retry_failed: bool = False,
         recovered_failed: bool = False,
         recovered_boundary: bool = True,
+        tts_mode: str = "hybrid",
     ) -> subprocess.CompletedProcess[str]:
         issues = [
             {
@@ -106,6 +107,7 @@ class WatcherTests(unittest.TestCase):
                     "MW_ONCE": "1",
                     "MW_DRY_RUN": "1",
                     "MW_RETRY_FAILED": "1" if retry_failed else "0",
+                    "MWW_TTS_MODE": tts_mode,
                     "MW_WATCHER_STATE_DIR": str(state),
                     "MW_CATALOG_REPO_DIR": str(catalog_repo),
                     "TATER_WAKE_TMP_ROOT": str(temp / "runtime"),
@@ -121,6 +123,13 @@ class WatcherTests(unittest.TestCase):
             )
             self.assertFalse((state / "lock").exists())
             return result
+
+    def test_catalog_watcher_ignores_lighter_tts_environment_overrides(self) -> None:
+        for mode in ("piper", "piper_pocket"):
+            with self.subTest(mode=mode):
+                result = self.run_dry_watcher(tts_mode=mode)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertRegex(result.stdout, r"TTS mode:\s+hybrid")
 
     def test_dry_run_reclaims_processing_and_orders_oldest_first(self) -> None:
         result = self.run_dry_watcher()

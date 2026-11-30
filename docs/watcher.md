@@ -14,10 +14,9 @@ including the boundary-model metadata, and keeps a separate `.esphome.json`
 for ESPHome microWakeWord. New packages go into `microWakeWordsV10`, which is
 created automatically by the issue worker. This catalog generation uses the
 trainer's balanced English voice mix: 50% children, 10% teenagers, and 40% adults
-in Piper + Pocket or hybrid mode. The watcher defaults to hybrid Qwen + Pocket + Piper TTS. The lighter
-Piper + Pocket mode remains available without a Qwen load or fallback. The catalog
-worker honors these settings instead of forcing Piper-only generation. Existing
-V8 and V9 packages remain in their original folders.
+with Qwen + Pocket + Piper TTS. The catalog recipe is fixed, including when an
+older environment specifies another TTS mode. Existing V8 and V9 packages remain
+in their original folders.
 
 Restart an updated watcher after its current job finishes to load the new TTS
 and V10 defaults.
@@ -144,16 +143,16 @@ desktop training continues to retain its per-word library and caches.
 
 Remove the service with `./install_watcher_launchd.sh --uninstall`.
 
+Catalog generation always uses Qwen + Pocket + Piper (`hybrid`).
+`MWW_TTS_MODE` overrides are ignored by the watcher. Personal training retains
+its own TTS choices. Restart an updated watcher after its current job finishes
+to load this policy.
+
 Useful overrides include:
 
 - `MW_POLL_SECONDS=60` — issue polling interval.
 - `MW_CATALOG_REPO_DIR=/path/to/checkout` — dedicated catalog checkout.
 - `MW_CATALOG_DIR=microWakeWordsV10` — destination schema-v4 catalog folder.
-- `MWW_TTS_MODE=hybrid` — Qwen + Pocket + Piper (default);
-  `piper_pocket` selects lightweight Piper + Pocket cloning, and `piper` selects Piper only. The old
-  `modern` value migrates to `piper_pocket`. Restart an updated watcher after its
-  current job finishes to use the new default; an explicit environment override
-  keeps the selected mode.
 - `MWW_CHILD_VOICE_MIX=balanced` — balanced English child/teen/adult voices
   (default); `off` disables age quotas.
 - `MW_STOP_GRACE_SECONDS=5` — seconds allowed for workers to exit before
