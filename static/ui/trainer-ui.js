@@ -5646,7 +5646,7 @@ var Lc = {
 				height: "56"
 			})]), U("div", null, [g[72] ||= U("h1", null, "Wake Word Trainer", -1), U("div", Jd, [
 				U("span", null, A("Apple Silicon · local trainer"), 1),
-				U("small", null, A("v48.5")),
+				U("small", null, A("v48.6")),
 				U("small", { title: L(J).liveState === "live" ? "Updates arrive automatically" : "Updates retry automatically when the connection returns" }, A({
 					live: "Live",
 					connecting: "Connecting…",

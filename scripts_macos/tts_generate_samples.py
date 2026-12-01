@@ -55,6 +55,7 @@ from voice_mix import (  # noqa: E402
     weighted_counts,
 )
 from scripts_macos.tts_balanced import BalancedVoiceGeneration  # noqa: E402
+from tts_resume import TTSCommandRetry  # noqa: E402
 
 
 GENERATOR_VERSION = "modern-tts-apple-v19-qwen-pocket-direct-corpus-safe-limits-child-reference-mix"
@@ -407,6 +408,7 @@ class Generator(BalancedVoiceGeneration):
         self.reference_qa_batch = 0
         self.accepted_hashes: set[str] = set()
         self.direct_attempt = Counter()
+        self.tts_retry = TTSCommandRetry()
         self.normalization_rejections = Counter()
         self.minimum_duration, self.target_duration, self.maximum_duration = duration_bounds(
             self.spoken_phrase, self.args.language
@@ -417,10 +419,10 @@ class Generator(BalancedVoiceGeneration):
 
     def run_balanced_command(self, command, *, batch_flag=None, omni=False):
         env = self.omnivoice_env if omni else self.env
-        if batch_flag:
-            run_with_batch_retry(command, batch_flag, env=env)
-        else:
+        if "--check-cloning" in command:
             run(command, env=env)
+        else:
+            self.tts_retry.run(command, runner=run, log=log, env=env, batch_flag=batch_flag)
 
     def piper_models(self) -> list[Path]:
         configured = getattr(self.args, "piper_models", [])
@@ -673,7 +675,7 @@ class Generator(BalancedVoiceGeneration):
         ]
         input_path = destination / "qwen_bank.jsonl"
         write_jsonl(input_path, entries)
-        run_with_batch_retry(
+        self.run_balanced_command(
             [
                 str(python),
                 str(ROOT_DIR / "scripts_macos" / "tts_qwen_mlx_worker.py"),
@@ -686,8 +688,7 @@ class Generator(BalancedVoiceGeneration):
                 "--batch-size",
                 str(max(1, min(self.args.batch_size, 4))),
             ],
-            "--batch-size",
-            env=self.env,
+            batch_flag="--batch-size",
         )
         return entries
 
@@ -1121,8 +1122,10 @@ class Generator(BalancedVoiceGeneration):
             generator = self.piper_root / "generate_samples.py"
             command = [
                 str(python),
-                str(generator),
+                str(ROOT_DIR / "scripts_macos" / "tts_piper_worker.py"),
                 self.spoken_phrase,
+                "--generator", str(generator),
+                "--sampling-batch-size", str(self.args.batch_size),
                 "--max-samples",
                 str(requested),
                 "--batch-size",
@@ -1134,7 +1137,7 @@ class Generator(BalancedVoiceGeneration):
             ]
             for model in self.piper_models():
                 command.extend(("--model", str(model)))
-            run(command, env=self.env)
+            self.run_balanced_command(command, batch_flag="--batch-size")
             for index, path in enumerate(sorted(destination.glob("*.wav"))):
                 self.speed_by_path[path.resolve()] = SPEEDS[index % len(SPEEDS)]
             return sorted(destination.glob("*.wav"))
@@ -1172,7 +1175,7 @@ class Generator(BalancedVoiceGeneration):
                 batch_flag="--batch_size",
             )
         elif engine == ENGINE_QWEN3:
-            run_with_batch_retry(
+            self.run_balanced_command(
                 [
                     str(python),
                     str(ROOT_DIR / "scripts_macos" / "tts_qwen_mlx_worker.py"),
@@ -1185,8 +1188,7 @@ class Generator(BalancedVoiceGeneration):
                     "--batch-size",
                     str(max(1, min(self.args.batch_size, 4))),
                 ],
-                "--batch-size",
-                env=self.env,
+                batch_flag="--batch-size",
             )
         elif engine == ENGINE_MOSS:
             generation_command = [
@@ -1309,8 +1311,10 @@ class Generator(BalancedVoiceGeneration):
         if engine == ENGINE_PIPER:
             command = [
                 str(self.data_dir / ".venv" / "bin" / "python"),
-                str(self.piper_root / "generate_samples.py"),
+                str(ROOT_DIR / "scripts_macos" / "tts_piper_worker.py"),
                 self.spoken_phrase,
+                "--generator", str(self.piper_root / "generate_samples.py"),
+                "--sampling-batch-size", str(self.args.batch_size),
                 "--max-samples",
                 str(requested),
                 "--batch-size",
@@ -1320,7 +1324,7 @@ class Generator(BalancedVoiceGeneration):
             ]
             for model in self.piper_models():
                 command.extend(("--model", str(model)))
-            run(command, env=self.env)
+            self.run_balanced_command(command, batch_flag="--batch-size")
             paths = sorted(destination.glob("*.wav"))
             entries = [
                 {
@@ -1369,9 +1373,9 @@ class Generator(BalancedVoiceGeneration):
                 "--batch-size",
                 str(max(1, min(self.args.batch_size, 4))),
             ]
-            run_with_batch_retry(command, "--batch-size", env=self.env)
+            self.run_balanced_command(command, batch_flag="--batch-size")
         elif engine == ENGINE_POCKET:
-            run(self.pocket_command(python, input_path, destination), env=self.env)
+            self.run_balanced_command(self.pocket_command(python, input_path, destination))
         elif engine == ENGINE_MOSS:
             run(
                 [

@@ -40,7 +40,7 @@ class PocketPackagingTests(unittest.TestCase):
             root = Path(temporary)
             repo, output = root / "repo", root / "app-source"
             repo.mkdir(); output.mkdir()
-            retained = ["community_api.py", "community_job.py", "community_storage.py", "community_worker.py", "watcher.sh", "watcher_claims.sh", "dataset_download.py", "trainer_server.py", "pocket_setup.py", "watcher_process.py", "scripts_macos/pocket_setup_worker.py"]
+            retained = ["community_api.py", "community_job.py", "community_storage.py", "community_worker.py", "watcher.sh", "watcher_claims.sh", "dataset_download.py", "trainer_server.py", "pocket_setup.py", "watcher_process.py", "scripts_macos/pocket_setup_worker.py", "tts_resume.py", "scripts_macos/tts_piper_worker.py"]
             private = ["community-training/auth/gh/hosts.yml", "community-training/state.json", ".env", ".env.local", ".netrc", "token", "stored_tokens", ".cache/huggingface/token", ".cache/huggingface/pocket-setup/.cloning-ready-en.json", "tts-envs/pocket/model.safetensors"]
             for name in retained + private:
                 item = repo / name

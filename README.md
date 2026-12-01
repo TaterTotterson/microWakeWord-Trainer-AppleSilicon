@@ -20,11 +20,13 @@ models on your Apple Silicon Mac, with a per-word **wake-boundary model**
 for compatible satellites. Use the guided UI to add recordings, train, compare
 versions, and copy the JSON links for your devices.
 
-## Release 48.5
+## Release 48.6
 
-V10 community training now uses the fixed **Qwen + Pocket + Piper** TTS setup on both trainers. Saved lighter modes migrate automatically, and community API or environment settings cannot override the recipe. See [what changed](WHATS_NEW.md) for all updates and fixes.
+Piper, Pocket, and Qwen now recover from a failed generation worker without regenerating completed clips. Retries verify saved audio, retry missing or damaged clips, and keep a smaller inference batch after a failure. See [what changed](WHATS_NEW.md) for all updates and fixes.
 
 For personal wake-word training, choose **Piper + Pocket · lightweight cloning** for reference cloning without Qwen, **Qwen + Pocket + Piper** for all three providers, or **Piper only** for the legacy route. Both cloning modes preserve the balanced English child/teen/adult voice mix.
+
+See [TTS worker recovery](docs/tts-recovery.md) for retry behavior and limits. Existing completed sample caches remain valid. V10 community training continues to use the fixed Qwen + Pocket + Piper setup.
 
 ## Use your models with Tater or Home Assistant
 

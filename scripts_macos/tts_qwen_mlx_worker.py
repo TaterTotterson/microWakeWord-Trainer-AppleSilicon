@@ -7,6 +7,10 @@ import argparse
 import json
 from collections import defaultdict
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tts_resume import ClipCheckpoint
 
 import mlx.core as mx
 from mlx_audio.audio_io import write as write_audio
@@ -32,9 +36,11 @@ def chunks(values: list, size: int):
 
 
 def build_bank(entries: list[dict], output_dir: Path) -> None:
+    checkpoint = ClipCheckpoint(entries, output_dir, {"engine": "qwen-mlx", "model": VOICE_DESIGN_MODEL, "mode": "bank"})
+    if not checkpoint.pending:
+        return
     model = load(VOICE_DESIGN_MODEL)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    for index, item in enumerate(entries, start=1):
+    for index, item in enumerate(checkpoint.pending, start=len(checkpoint.completed) + 1):
         mx.random.seed(int(item.get("seed", index)))
         result = next(
             model.generate(
@@ -44,23 +50,23 @@ def build_bank(entries: list[dict], output_dir: Path) -> None:
                 max_tokens=768,
             )
         )
-        write_audio(
-            output_dir / f"{item['id']}.wav",
-            result.audio,
-            result.sample_rate,
-        )
+        with checkpoint.writing(item) as temporary:
+            write_audio(temporary, result.audio, result.sample_rate)
         mx.clear_cache()
         if index % 10 == 0 or index == len(entries):
             print(f"Qwen voice design created {index}/{len(entries)}", flush=True)
+    checkpoint.finish()
 
 
 def generate_direct(entries: list[dict], output_dir: Path, batch_size: int) -> None:
     """Create every corpus clip from a fresh VoiceDesign condition."""
 
+    checkpoint = ClipCheckpoint(entries, output_dir, {"engine": "qwen-mlx", "model": VOICE_DESIGN_MODEL, "mode": "direct"})
+    if not checkpoint.pending:
+        return
     model = load(VOICE_DESIGN_MODEL)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    completed = 0
-    for batch in chunks(entries, max(1, batch_size)):
+    completed = len(checkpoint.completed)
+    for batch in chunks(checkpoint.pending, max(1, batch_size)):
         mx.random.seed(int(batch[0].get("seed", completed + 1)))
         results = model.batch_generate(
             texts=[str(item["text"]) for item in batch],
@@ -76,24 +82,24 @@ def generate_direct(entries: list[dict], output_dir: Path, batch_size: int) -> N
         )
         for result in results:
             item = batch[int(result.sequence_idx)]
-            write_audio(
-                output_dir / f"{item['id']}.wav",
-                result.audio,
-                result.sample_rate,
-            )
-            completed += 1
+            with checkpoint.writing(item) as temporary:
+                write_audio(temporary, result.audio, result.sample_rate)
+            completed = len(checkpoint.completed)
         mx.clear_cache()
         if completed % 25 == 0 or completed == len(entries):
             print(f"Qwen direct generation created {completed}/{len(entries)}", flush=True)
+    checkpoint.finish()
 
 
 def generate(
     entries: list[dict], output_dir: Path, batch_size: int
 ) -> None:
+    checkpoint = ClipCheckpoint(entries, output_dir, {"engine": "qwen-mlx", "model": VOICE_CLONE_MODEL, "mode": "clone"})
+    if not checkpoint.pending:
+        return
     model = load(VOICE_CLONE_MODEL)
-    output_dir.mkdir(parents=True, exist_ok=True)
     grouped: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
-    for item in entries:
+    for item in checkpoint.pending:
         grouped[
             (
                 str(item["ref_audio"]),
@@ -102,7 +108,7 @@ def generate(
             )
         ].append(item)
 
-    completed = 0
+    completed = len(checkpoint.completed)
     for (ref_audio, ref_text, language_name), group in grouped.items():
         for batch in chunks(group, max(1, batch_size)):
             mx.random.seed(int(batch[0].get("seed", completed + 1)))
@@ -121,15 +127,13 @@ def generate(
             )
             for result in results:
                 item = batch[int(result.sequence_idx)]
-                write_audio(
-                    output_dir / f"{item['id']}.wav",
-                    result.audio,
-                    result.sample_rate,
-                )
-                completed += 1
+                with checkpoint.writing(item) as temporary:
+                    write_audio(temporary, result.audio, result.sample_rate)
+                completed = len(checkpoint.completed)
             mx.clear_cache()
             if completed % 25 == 0 or completed == len(entries):
                 print(f"Qwen generated {completed}/{len(entries)}", flush=True)
+    checkpoint.finish()
 
 
 def main() -> int:
