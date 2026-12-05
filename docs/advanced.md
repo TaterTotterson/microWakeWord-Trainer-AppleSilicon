@@ -490,3 +490,8 @@ Built on top of:
 - [Pocket TTS](https://github.com/kyutai-labs/pocket-tts)
 - [MLX-Audio](https://github.com/Blaizzy/mlx-audio)
 - [piper-sample-generator](https://github.com/rhasspy/piper-sample-generator) (optional legacy mode)
+
+The on-device verifier uses a compressed Rhasspy U.S. English Kaldi acoustic
+model and its AmEPD-derived pronunciation dictionary.
+[Acoustic asset provenance](../room_verifier_assets/ACOUSTIC-SOURCE.md) ·
+[Dictionary provenance](../room_verifier_assets/PRONUNCIATION-SOURCE.md)
