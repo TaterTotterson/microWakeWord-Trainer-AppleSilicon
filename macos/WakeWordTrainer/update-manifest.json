@@ -1,7 +1,7 @@
 {
-  "version": "48.6",
-  "build": 60,
-  "url": "https://raw.githubusercontent.com/TaterTotterson/microWakeWord-Trainer-AppleSilicon/main/macos/WakeWordTrainer/releases/WakeWordTrainer-v48.6.zip",
-  "sha256": "d82df3ce0c0cd61060b739b948db20a32d8e1a040e793422330f46ebea6c38d2",
-  "notes": "WakeWord Trainer macOS update v48.6."
+  "version": "49",
+  "build": 61,
+  "url": "https://raw.githubusercontent.com/TaterTotterson/microWakeWord-Trainer-AppleSilicon/main/macos/WakeWordTrainer/releases/WakeWordTrainer-v49.zip",
+  "sha256": "5b40624256a14f793665df1d0ca311f5394d46664e7cf0b539861587c7478ebb",
+  "notes": "WakeWord Trainer macOS update v49."
 }
