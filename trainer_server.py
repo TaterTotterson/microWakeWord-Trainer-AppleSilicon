@@ -53,8 +53,10 @@ from tts_config import (
     MOSS_LANGUAGES,
     OMNIVOICE_LANGUAGE_ALIASES,
     QWEN_LANGUAGES,
+    MAX_REJECT_PHRASES,
     english_accent_options,
     normalize_english_accent,
+    normalize_reject_phrases,
     normalize_tts_mode,
     parse_omnivoice_catalog,
     quality_for_engines,
@@ -1116,26 +1118,6 @@ def _config_bool(value: Any, default: bool = False) -> bool:
     return bool(default)
 
 
-def _normalize_generated_negative_phrases(value: Any) -> list[str]:
-    if isinstance(value, str):
-        values = re.split(r"[\r\n,]+", value)
-    elif isinstance(value, (list, tuple)):
-        values = value
-    else:
-        values = []
-    normalized: list[str] = []
-    seen: set[str] = set()
-    for item in values:
-        phrase = re.sub(r"\s+", " ", str(item or "")).strip()[:120]
-        key = phrase.casefold()
-        if phrase and key not in seen:
-            seen.add(key)
-            normalized.append(phrase)
-        if len(normalized) >= 64:
-            break
-    return normalized
-
-
 def _normalize_http_base_url(value: Any, *, allow_empty: bool = True) -> str:
     token = str(value or "").strip().rstrip("/")
     if not token and allow_empty:
@@ -1231,8 +1213,8 @@ def _normalize_auto_train_config(values: Dict[str, Any] | None, *, base: Dict[st
         "train_openwakeword": normalize_train_openwakeword(source.get("train_openwakeword"), False),
         "train_nanowakeword_cnn": normalize_train_nanowakeword(source.get("train_nanowakeword_cnn"), False),
         "train_nanowakeword_gru": normalize_train_nanowakeword(source.get("train_nanowakeword_gru"), False),
-        "generated_negative_phrases": _normalize_generated_negative_phrases(
-            source.get("generated_negative_phrases")
+        "generated_negative_phrases": normalize_reject_phrases(
+            source.get("generated_negative_phrases"), target_phrase=str(source.get("wake_phrase") or ""),
         ),
     }
 
@@ -2635,8 +2617,8 @@ def _start_auto_training() -> Dict[str, Any]:
             train_openwakeword=train_openwakeword,
             train_nanowakeword_cnn=train_nanowakeword_cnn,
             train_nanowakeword_gru=train_nanowakeword_gru,
-            generated_negative_phrases=_normalize_generated_negative_phrases(
-                config.get("generated_negative_phrases")
+            generated_negative_phrases=normalize_reject_phrases(
+                config.get("generated_negative_phrases"), target_phrase=wake_phrase,
             ),
         )
     except Exception as exc:
@@ -4063,15 +4045,7 @@ def _run_training_background(
         STATE["training"]["log_path"] = log_path
 
     training_phrase = raw_phrase or safe_word
-    generated_negative_phrases = _normalize_generated_negative_phrases(
-        generated_negative_phrases
-    )
-    target_phrase_key = " ".join(training_phrase.casefold().split())
-    generated_negative_phrases = [
-        value
-        for value in generated_negative_phrases
-        if " ".join(value.casefold().split()) != target_phrase_key
-    ]
+    generated_negative_phrases = normalize_reject_phrases(generated_negative_phrases, target_phrase=training_phrase)
     cmd = ["bash", TRAIN_SCRIPT, training_phrase]
     selected_nano = [
         architecture
@@ -4365,6 +4339,14 @@ def update_auto_train(payload: Dict[str, Any] = None):
     with AUTO_TRAIN_LOCK:
         previous = dict(AUTO_TRAIN_CONFIG)
         try:
+            if "generated_negative_phrases" in incoming:
+                phrases = normalize_reject_phrases(
+                    incoming["generated_negative_phrases"],
+                    target_phrase=str(incoming.get("wake_phrase", previous.get("wake_phrase")) or ""),
+                    limit=MAX_REJECT_PHRASES + 1,
+                )
+                if len(phrases) > MAX_REJECT_PHRASES:
+                    raise ValueError(f"Choose up to {MAX_REJECT_PHRASES} phrases to reject.")
             normalized = _normalize_auto_train_config(incoming, base=previous)
         except ValueError as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
@@ -5357,9 +5339,6 @@ def reject_phrase_suggestions(phrase: str = "", language: str = DEFAULT_LANGUAGE
 @app.post("/api/train")
 def train_now(payload: Dict[str, Any] = None):
     payload = payload or {}
-    generated_negative_phrases = _normalize_generated_negative_phrases(
-        payload.get("generated_negative_phrases")
-    )
     allow_no_personal = bool(payload.get("allow_no_personal", False))
     train_boundary_only = _config_bool(payload.get("train_boundary_only"), False)
     train_microwakeword = _config_bool(payload.get("train_microwakeword"), True)
@@ -5390,6 +5369,7 @@ def train_now(payload: Dict[str, Any] = None):
 
     with STATE_LOCK:
         safe_word = STATE["safe_word"]
+        target_phrase = str(STATE.get("raw_phrase") or safe_word or "")
         language = (STATE.get("language") or DEFAULT_LANGUAGE)
         english_accent = normalize_english_accent(
             STATE.get("english_accent"), language
@@ -5407,6 +5387,15 @@ def train_now(payload: Dict[str, Any] = None):
 
     if not safe_word:
         return JSONResponse({"ok": False, "error": "No active session"}, status_code=400)
+
+    generated_negative_phrases = normalize_reject_phrases(
+        payload.get("generated_negative_phrases"), target_phrase=target_phrase, limit=MAX_REJECT_PHRASES + 1,
+    )
+    if len(generated_negative_phrases) > MAX_REJECT_PHRASES:
+        return JSONResponse(
+            {"ok": False, "error": f"Choose up to {MAX_REJECT_PHRASES} phrases to reject."},
+            status_code=400,
+        )
 
     if takes_received == 0 and not allow_no_personal:
         return JSONResponse(

@@ -771,6 +771,7 @@ generated_negative_cmd=(
   "$PY"
   "$SOURCE_DIR/scripts_macos/generate_negative_tts.py"
   "--phrases-json" "$reject_phrases_json"
+  --configured-phrases
   "--target-phrase" "$TARGET_WORD"
   "--root-dir" "generated_negative_samples"
   "--generator-script" "$SOURCE_DIR/scripts_macos/tts_generate_samples.py"
