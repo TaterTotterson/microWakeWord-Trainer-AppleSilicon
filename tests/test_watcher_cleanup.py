@@ -77,7 +77,7 @@ class WatcherCleanupTests(unittest.TestCase):
         return subprocess.check_output(["git", "-C", str(repo), *args], stderr=subprocess.PIPE).decode()
 
     def write_package(self, word: str) -> None:
-        directory = self.repo / "microWakeWordsV10"
+        directory = self.repo / "microWakeWordsV11"
         directory.mkdir(exist_ok=True)
         records = {}
         for suffix in PACKAGE_SUFFIXES[1:]:
@@ -92,7 +92,7 @@ class WatcherCleanupTests(unittest.TestCase):
         self.git(self.repo, "push", "-u", "origin", "main")
 
     def catalog(self) -> PublishedCatalog:
-        return PublishedCatalog(self.repo, "microWakeWordsV10", "main")
+        return PublishedCatalog(self.repo, "microWakeWordsV11", "main")
 
     def prepare_scratch(self, word="alpha", *, shared=True, owner=True) -> list[Path]:
         if owner:
@@ -113,7 +113,7 @@ class WatcherCleanupTests(unittest.TestCase):
     def assert_kept(self) -> None:
         for path in self.kept:
             self.assertEqual(path.read_bytes(), b"keep", str(path))
-        self.assertTrue((self.repo / "microWakeWordsV10/alpha.wake-bundle.json").is_file())
+        self.assertTrue((self.repo / "microWakeWordsV11/alpha.wake-bundle.json").is_file())
 
     def test_verified_publication_cleans_scratch_and_archives_reports(self) -> None:
         paths = self.prepare_scratch()
@@ -127,7 +127,7 @@ class WatcherCleanupTests(unittest.TestCase):
 
     def test_uncommitted_package_changes_prevent_deletion(self) -> None:
         paths = self.prepare_scratch()
-        (self.repo / "microWakeWordsV10/alpha.tflite").write_bytes(b"unpublished")
+        (self.repo / "microWakeWordsV11/alpha.tflite").write_bytes(b"unpublished")
         with self.assertRaises(ValueError):
             cleanup_word(self.catalog(), self.data, "alpha", self.reports)
         self.assertTrue(all(path.exists() for path in paths))
@@ -143,7 +143,7 @@ class WatcherCleanupTests(unittest.TestCase):
 
     def test_corrupt_published_package_is_preserved(self) -> None:
         paths = self.prepare_scratch()
-        (self.repo / "microWakeWordsV10/alpha.boundary.tflite").write_bytes(b"wrong hash")
+        (self.repo / "microWakeWordsV11/alpha.boundary.tflite").write_bytes(b"wrong hash")
         self.publish()
         with self.assertRaises(ValueError):
             cleanup_word(self.catalog(), self.data, "alpha", self.reports)
@@ -151,7 +151,7 @@ class WatcherCleanupTests(unittest.TestCase):
 
     def test_incomplete_published_package_is_preserved(self) -> None:
         paths = self.prepare_scratch()
-        (self.repo / "microWakeWordsV10/alpha.nww.gru.onnx").unlink()
+        (self.repo / "microWakeWordsV11/alpha.nww.gru.onnx").unlink()
         self.publish()
         with self.assertRaises(subprocess.CalledProcessError):
             cleanup_word(self.catalog(), self.data, "alpha", self.reports)
@@ -305,7 +305,7 @@ class WatcherCleanupTests(unittest.TestCase):
         producer = self.root / "produce.py"
         producer.write_text('''import hashlib, json
 from pathlib import Path
-directory = Path('microWakeWordsV10')
+directory = Path('microWakeWordsV11')
 records = {}
 for suffix in ('.esphome.json', '.tflite', '.oww.onnx', '.nww.cnn.onnx', '.nww.gru.onnx', '.boundary.tflite'):
     path = directory / ('fresh' + suffix)
@@ -316,7 +316,7 @@ for suffix in ('.esphome.json', '.tflite', '.oww.onnx', '.nww.cnn.onnx', '.nww.g
         worker = self.repo / "scripts/train_issue_wake_word.sh"
         worker.write_text(
             '#!/bin/bash\nset -e\n'
-            'if [ -f microWakeWordsV10/fresh.wake-bundle.json ]; then exit 0; fi\n'
+            'if [ -f microWakeWordsV11/fresh.wake-bundle.json ]; then exit 0; fi\n'
             'python3 "$FAKE_PRODUCER"\n'
             'python3 scripts/generate_wake_word_manifest.py\n'
             'git add .\ngit commit -m "Add wake word: fresh"\n'

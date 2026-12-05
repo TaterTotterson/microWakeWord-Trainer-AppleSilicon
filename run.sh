@@ -39,6 +39,7 @@ UI_DEPENDENCIES=(
   "python-multipart==${PY_MULTIPART_VERSION}"
   "silero-vad>=5.0.0"
   "numpy>=1.24.0"
+  "piper-phonemize-cross==1.2.1"
   "mlx-whisper"
   "faster-whisper>=1.0.0"
   "av>=11,<19"
@@ -120,6 +121,7 @@ exact = {
     "fastapi": fastapi_version,
     "uvicorn": uvicorn_version,
     "python-multipart": multipart_version,
+    "piper-phonemize-cross": "1.2.1",
 }
 minimum = {
     "silero-vad": "5.0.0",

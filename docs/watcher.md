@@ -8,18 +8,18 @@ Run the commands below from the trainer repository root.
 polls open `mww:` issues in
 [`TaterTotterson/Tater-Wake-Words`](https://github.com/TaterTotterson/Tater-Wake-Words),
 trains MWW, OWW, NanoWakeWord CNN, NanoWakeWord GRU, and the wake-boundary
-model, commits the seven V10 artifacts plus the catalog manifest, comments on
-the issue, and closes it. V10 uses one schema-v4 `.wake-bundle.json` in Tater,
+model, commits the V11 package plus the catalog manifest, comments on the issue,
+and closes it. The package includes `.verifier.json` when the bundle references a verifier. V11 uses one schema-v4 `.wake-bundle.json` in Tater,
 including the boundary-model metadata, and keeps a separate `.esphome.json`
-for ESPHome microWakeWord. New packages go into `microWakeWordsV10`, which is
+for ESPHome microWakeWord. New packages go into `microWakeWordsV11`, which is
 created automatically by the issue worker. This catalog generation uses the
 trainer's balanced English voice mix: 50% children, 10% teenagers, and 40% adults
 with Qwen + Pocket + Piper TTS. The catalog recipe is fixed, including when an
-older environment specifies another TTS mode. Existing V8 and V9 packages remain
+older environment specifies another TTS mode. Existing V8 through V10 packages remain
 in their original folders.
 
 Restart an updated watcher after its current job finishes to load the new TTS
-and V10 defaults.
+and V11 defaults.
 An explicit `MW_CATALOG_DIR` override still selects the requested folder.
 
 On each training Mac, open the trainer's **Start** page and choose **Open Pocket
@@ -49,7 +49,7 @@ kept in its dedicated catalog checkout and retried after the connection returns.
 If GitHub advances meanwhile, the watcher merges both additions and regenerates
 the derived catalog manifest. If duplicate requests produce conflicting models
 for the same word, recovery keeps the complete, hash-validated package already
-published in the catalog. It restores all seven matching artifacts together;
+published in the catalog. It restores the complete matching package together;
 the local alternative remains recoverable in the merge's parent history.
 Incomplete or invalid published packages and conflicts outside the known word
 artifacts still stop recovery without discarding local work.
@@ -121,7 +121,7 @@ rejected catalog push is recovered by merging both additions and regenerating
 the catalog manifest; it is not reported as failed model training.
 
 After each successful job, the watcher fetches the catalog branch and checks
-that all seven local package files match a complete, hash-validated package on
+that all local package files match a complete, hash-validated package on
 GitHub. Only then does it remove that word's OWW/NWW generated audio, features,
 checkpoints, and redundant publication staging. Generated MWW audio, augmented
 features, boundary examples/features, and checkpoints are removed only when
@@ -152,7 +152,7 @@ Useful overrides include:
 
 - `MW_POLL_SECONDS=60` — issue polling interval.
 - `MW_CATALOG_REPO_DIR=/path/to/checkout` — dedicated catalog checkout.
-- `MW_CATALOG_DIR=microWakeWordsV10` — destination schema-v4 catalog folder.
+- `MW_CATALOG_DIR=microWakeWordsV11` — destination schema-v4 catalog folder.
 - `MWW_CHILD_VOICE_MIX=balanced` — balanced English child/teen/adult voices
   (default); `off` disables age quotas.
 - `MW_STOP_GRACE_SECONDS=5` — seconds allowed for workers to exit before

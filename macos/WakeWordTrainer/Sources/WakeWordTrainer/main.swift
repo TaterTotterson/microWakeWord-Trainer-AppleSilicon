@@ -2193,7 +2193,7 @@ private final class TrainerWindowController: NSWindowController, WKNavigationDel
     }
 
     func load(url: URL) {
-        webView.load(URLRequest(url: url))
+        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {

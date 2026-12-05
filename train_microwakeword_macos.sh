@@ -758,10 +758,19 @@ fi
 # These stay separate from reviewed real-world negatives so the latter can keep
 # a stronger training weight. The helper reuses its corpus when the phrase and
 # voice configuration are unchanged.
+reject_phrases_json="${MWW_GENERATED_NEGATIVE_PHRASES_JSON:-[]}"
+if [[ "${MWW_AUTO_REJECT_PHRASES:-0}" == "1" ]]; then
+  if suggested_phrases="$("$PY" "$SOURCE_DIR/room_verifier.py" --existing="$reject_phrases_json" -- "$TARGET_WORD" "$LANGUAGE")"; then
+    reject_phrases_json="$suggested_phrases"
+    echo "Phrases to reject: $reject_phrases_json"
+  else
+    echo "Could not generate reject phrase suggestions. Continuing with the supplied list."
+  fi
+fi
 generated_negative_cmd=(
   "$PY"
   "$SOURCE_DIR/scripts_macos/generate_negative_tts.py"
-  "--phrases-json" "${MWW_GENERATED_NEGATIVE_PHRASES_JSON:-[]}"
+  "--phrases-json" "$reject_phrases_json"
   "--target-phrase" "$TARGET_WORD"
   "--root-dir" "generated_negative_samples"
   "--generator-script" "$SOURCE_DIR/scripts_macos/tts_generate_samples.py"
@@ -1012,6 +1021,32 @@ else
     --boundary-model "$BOUNDARY_MODEL" \
     --boundary-calibration "$BOUNDARY_CALIBRATION_JSON" \
     --name-by-wake-word
+
+  verifier_slug="$("$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from package_model import safe_slug; print(safe_slug(sys.argv[2]))' "$SOURCE_DIR/scripts_macos" "${ARTIFACT_SLUG:-$TARGET_WORD}")"
+  verifier_dir="${TRAINED_WAKE_WORDS_DIR:-trained_wake_words}"
+  verifier_args=(
+    --phrase "$TARGET_WORD" --language "$LANGUAGE"
+    --detector "$verifier_dir/$verifier_slug.tflite"
+    --detector-metadata "$CALIBRATION_JSON"
+    --generated "$WORK_DIR/generated_samples"
+    --personal "${PERSONAL_DIR:-$WORK_DIR/personal_samples}"
+    --negatives "${NEGATIVE_DIR:-$WORK_DIR/negative_samples}"
+    --mined-negatives "$WORK_DIR/mined_hard_negatives"
+    --generated-negatives "$WORK_DIR/generated_negative_samples/combined"
+    --background "$WORK_DIR/audioset_16k" --background "$WORK_DIR/fma_16k"
+    --background "$WORK_DIR/chime_16k" --room-ir "$WORK_DIR/mit_rirs/16khz"
+    --negative-generator "$SOURCE_DIR/scripts_macos/generate_negative_tts.py"
+    --tts-generator "$SOURCE_DIR/scripts_macos/tts_generate_samples.py"
+    --data-dir "$WORK_DIR" --tts-mode "$TTS_MODE" --accent "$ENGLISH_ACCENT"
+    --output "$verifier_dir/$verifier_slug.verifier.json"
+    --bundle-dir "$verifier_dir" --safe-word "$verifier_slug"
+  )
+  for model_path in "${PIPER_MODELS[@]}"; do
+    verifier_args+=(--piper-model "$model_path")
+  done
+  if ! "$PY" -u "$SOURCE_DIR/train_room_verifier.py" "${verifier_args[@]}"; then
+    echo "⚠️ On-device verifier was not published. The trained wake detector is available."
+  fi
 fi
 
 echo "🎉 Done."
