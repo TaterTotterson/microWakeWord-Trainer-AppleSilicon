@@ -1,2 +1,2 @@
-- **Improved on-device wake verifier training.** Both Trainers now try a conservative refit and a same-room sound-alike fit. Separate room replays check whether either fit blocks more false wakes while keeping genuine wakes. The Trainer keeps the current fit when the alternatives do not pass those checks.
-- **Works with existing verifier-capable satellite firmware.** Train a new MicroWakeWord bundle to get the updated verifier. The bundle and verifier use the existing formats.
+- **Fixed false low-space warnings when moving data.** The Trainer now cross-checks free space so a drive with enough room is not rejected when macOS returns a zero capacity estimate.
+- **Clearer storage messages.** If a drive needs more space, the dialog shows the destination, available space, total needed including the safety margin, and the additional space to free.

@@ -1,4 +1,9 @@
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -179,6 +184,114 @@ class MacOSLauncherRuntimeTests(unittest.TestCase):
         )
         self.assertLess(term_index, kill_index)
         self.assertLess(kill_index, target_index)
+
+
+@unittest.skipUnless(sys.platform == "darwin" and shutil.which("swiftc"), "Requires the macOS Swift compiler")
+class MacOSMigrationSpaceTests(unittest.TestCase):
+    """Execute the launcher's actual space check without starting AppKit."""
+
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory(prefix="mww-migration-space-")
+        cls.addClassCleanup(temporary.cleanup)
+        cls.root = Path(temporary.name)
+        launcher = LAUNCHER_SOURCE.read_text(encoding="utf-8")
+        capacity = launcher[
+            launcher.index("private enum DataMigrationSpace"):
+            launcher.index("private final class BackendManager")
+        ]
+        check = launcher[
+            launcher.index("    private func verifyAvailableSpace("):
+            launcher.index("    private func migrationSourceItems(")
+        ]
+        formatter = launcher[
+            launcher.index("    private func formattedBytes("):
+            launcher.index("    private func prepareSource(")
+        ]
+        harness = cls.root / "main.swift"
+        harness.write_text(
+            "import Foundation\n" + capacity +
+            "private struct LauncherError: LocalizedError {\n"
+            "    let errorDescription: String?\n"
+            "    init(_ message: String) { errorDescription = message }\n"
+            "}\nprivate final class MigrationProbe {\n" + check + formatter +
+            '    func appendLauncherLog(_ message: String) { print("LOG: " + message) }\n' +
+            "    func run(at destination: URL, requiredBytes: Int64) throws {\n"
+            "        try verifyAvailableSpace(at: destination, requiredBytes: requiredBytes)\n"
+            "    }\n}\n" + r'''
+if CommandLine.arguments[1] == "capacity" {
+    let inputs = CommandLine.arguments.dropFirst(2).map { Int64($0) }
+    let available = DataMigrationSpace.availableBytes(
+        importantUsage: inputs[0], volumeAvailable: inputs[1], filesystemFree: inputs[2]
+    )
+    print(available.map(String.init) ?? "unknown")
+} else {
+    do {
+        try MigrationProbe().run(
+            at: URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true),
+            requiredBytes: Int64(CommandLine.arguments[3])!
+        )
+        print("OK")
+    } catch {
+        print("ERROR: \(error.localizedDescription)")
+    }
+}
+''', encoding="utf-8")
+        cls.binary = cls.root / "migration-space-probe"
+        result = subprocess.run(
+            [shutil.which("swiftc"), "-module-cache-path", str(cls.root / "module-cache"),
+             str(harness), "-o", str(cls.binary)],
+            env={**os.environ, "CLANG_MODULE_CACHE_PATH": str(cls.root / "module-cache")},
+            text=True, capture_output=True, timeout=90,
+        )
+        if result.returncode:
+            raise AssertionError(result.stdout + result.stderr)
+
+    def probe(self, *arguments):
+        result = subprocess.run(
+            [str(self.binary), *map(str, arguments)],
+            check=True, text=True, capture_output=True, timeout=15,
+        )
+        return result.stdout.strip()
+
+    def test_capacity_estimates_do_not_hide_available_space(self):
+        cases = [
+            # Regression: important-usage returns zero on a drive with 700 GB free.
+            ((0, 700_000_000_000, 700_000_000_000), "700000000000"),
+            ((0, None, 700_000_000_000), "700000000000"),
+            ((None, 700_000_000_000, None), "700000000000"),
+            # Keep the larger important-usage estimate when it includes purgeable space.
+            ((800_000_000_000, 700_000_000_000, 700_000_000_000), "800000000000"),
+            ((100, 200, 300), "300"),
+            ((0, 0, 0), "0"),
+            ((None, None, 0), "0"),
+            ((None, None, None), "unknown"),
+            ((-1, None, 700_000_000_000), "700000000000"),
+        ]
+        for inputs, expected in cases:
+            with self.subTest(inputs=inputs):
+                actual = self.probe("capacity", *(value if value is not None else "unknown" for value in inputs))
+                self.assertEqual(actual, expected)
+
+    def test_real_destination_with_free_space_passes_and_logs_capacity(self):
+        destination = self.root / "destination with spaces"
+        destination.mkdir(exist_ok=True)
+        result = self.probe("check", destination, 1)
+        self.assertTrue(result.endswith("OK"), result)
+        self.assertIn(f"destination={destination}", result)
+        self.assertIn("reserve=536870912;", result)
+        self.assertRegex(result, r"filesystemFree=\d+;")
+        self.assertNotIn("ERROR:", result)
+
+    def test_insufficient_space_reports_destination_available_needed_and_shortfall(self):
+        result = self.probe("check", self.root, 4_000_000_000_000_000_000)
+        self.assertIn("ERROR: The selected drive does not have enough free space.", result)
+        self.assertIn(f"Destination: {self.root}", result)
+        self.assertIn("Available:", result)
+        self.assertIn("Needed:", result)
+        self.assertIn("safety margin", result)
+        self.assertIn("more, or choose another drive.", result)
+        self.assertIn("reserve=200000000000000000;", result)
 
 
 if __name__ == "__main__":

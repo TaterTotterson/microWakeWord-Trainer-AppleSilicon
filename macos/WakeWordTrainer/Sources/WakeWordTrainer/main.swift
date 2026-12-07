@@ -51,6 +51,22 @@ private struct DataMigrationEntry {
     let byteCount: Int64
 }
 
+private enum DataMigrationSpace {
+    static func availableBytes(
+        importantUsage: Int64?,
+        volumeAvailable: Int64?,
+        filesystemFree: Int64?
+    ) -> Int64? {
+        // The important-usage estimate can be zero even when the volume has
+        // free space. Cross-check it against the destination's free bytes,
+        // while retaining any larger estimate that includes purgeable space.
+        [importantUsage, volumeAvailable, filesystemFree]
+            .compactMap { $0 }
+            .filter { $0 >= 0 }
+            .max()
+    }
+}
+
 private final class BackendManager {
     let supportRoot: URL
     let appRoot: URL
@@ -639,12 +655,39 @@ private final class BackendManager {
 
     private func verifyAvailableSpace(at destination: URL, requiredBytes: Int64) throws {
         guard requiredBytes > 0 else { return }
-        let values = try destination.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        guard let available = values.volumeAvailableCapacityForImportantUsage else { return }
+        var freshDestination = URL(fileURLWithPath: destination.path, isDirectory: true)
+        freshDestination.removeAllCachedResourceValues()
+        let values = try? freshDestination.resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey
+        ])
+        let attributes = try? FileManager.default.attributesOfFileSystem(forPath: freshDestination.path)
+        let importantUsage = values?.volumeAvailableCapacityForImportantUsage
+        let volumeAvailable = values?.volumeAvailableCapacity.map { Int64($0) }
+        let filesystemFree = (attributes?[.systemFreeSize] as? NSNumber)?.int64Value
+        let available = DataMigrationSpace.availableBytes(
+            importantUsage: importantUsage,
+            volumeAvailable: volumeAvailable,
+            filesystemFree: filesystemFree
+        )
         let reserve = max(Int64(512 * 1024 * 1024), requiredBytes / 20)
-        guard available >= requiredBytes + reserve else {
+        let needed = requiredBytes + reserve
+        appendLauncherLog(
+            "Trainer data space check: destination=\(destination.path); data=\(requiredBytes); reserve=\(reserve); " +
+            "importantUsage=\(importantUsage.map(String.init) ?? "unknown"); " +
+            "volumeAvailable=\(volumeAvailable.map(String.init) ?? "unknown"); " +
+            "filesystemFree=\(filesystemFree.map(String.init) ?? "unknown"); " +
+            "available=\(available.map(String.init) ?? "unknown").\n"
+        )
+        // An unavailable estimate must not prevent a safe copy. Copy failures
+        // still leave the original data and saved location intact.
+        guard let available else { return }
+        guard available >= needed else {
             throw LauncherError(
-                "The selected drive does not have enough free space. Free at least \(formattedBytes(requiredBytes + reserve))."
+                "The selected drive does not have enough free space.\n\n" +
+                "Destination: \(destination.path)\n" +
+                "Available: \(formattedBytes(available))\n" +
+                "Needed: \(formattedBytes(needed)) (including \(formattedBytes(reserve)) of safety margin).\n\n" +
+                "Free at least \(formattedBytes(needed - available)) more, or choose another drive."
             )
         }
     }
