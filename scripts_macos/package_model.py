@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hashlib
 import json
 import os
 import re
@@ -135,12 +136,14 @@ def package_model(
     boundary_model_path = output_dir / f"{basename}.boundary.tflite"
     bundle_path = output_dir / f"{basename}.wake-bundle.json"
     esphome_json_path = output_dir / f"{basename}.esphome.json"
-    shutil.copy(source_model, model_path)
-    shutil.copy(source_boundary_model, boundary_model_path)
-
     calibration, probability_cutoff, sliding_window_size = read_calibration(
         calibration_path
     )
+    detector_hash = calibration.get("model_sha256")
+    if detector_hash and hashlib.sha256(source_model.read_bytes()).hexdigest() != detector_hash:
+        raise SystemExit("Detector calibration belongs to a different MicroWakeWord model")
+    shutil.copy(source_model, model_path)
+    shutil.copy(source_boundary_model, boundary_model_path)
     boundary_threshold, boundary_calibration = read_boundary_threshold(
         boundary_calibration_path
     )

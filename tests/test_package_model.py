@@ -7,6 +7,20 @@ from scripts_macos import package_model
 
 
 class PackageModelTests(unittest.TestCase):
+    def test_packaging_rejects_calibration_from_another_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = root / "detector.tflite"
+            model.write_bytes(b"new model")
+            calibration = root / "calibration.json"
+            calibration.write_text(json.dumps({"model_sha256": "0" * 64}))
+            with self.assertRaisesRegex(SystemExit, "different MicroWakeWord model"):
+                package_model.package_model(
+                    "Hey Tater", "en", calibration, root / "output",
+                    source_model=model, source_boundary_model=model,
+                )
+            self.assertEqual(list((root / "output").iterdir()), [])
+
     def test_wake_word_package_contains_tater_and_esphome_json(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -993,7 +993,7 @@ if [[ "$BOUNDARY_ONLY" != "1" ]]; then
     --include-near-misses --reuse-matching \
     --target-faph "${MWW_CALIBRATION_TARGET_FAPH:-0.25}" \
     --recall-margin "${MWW_CALIBRATION_RECALL_MARGIN:-0.005}" \
-    --window-sizes "${MWW_CALIBRATION_WINDOW_SIZES:-5,6,7}" \
+    --window-sizes "${MWW_CALIBRATION_WINDOW_SIZES:-3,4,5,6,7}" \
     --cutoff-min "${MWW_CALIBRATION_CUTOFF_MIN:-0.95}" \
     --cutoff-max "${MWW_CALIBRATION_CUTOFF_MAX:-1.00}"; then
     echo "✅ Detector calibration complete."
