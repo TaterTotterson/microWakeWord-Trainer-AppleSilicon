@@ -1,2 +1,4 @@
-- **Fixed false low-space warnings when moving data.** The Trainer now cross-checks free space so a drive with enough room is not rejected when macOS returns a zero capacity estimate.
-- **Clearer storage messages.** If a drive needs more space, the dialog shows the destination, available space, total needed including the safety margin, and the additional space to free.
+- **Improved MicroWakeWord calibration.** The Trainer searches shorter detection windows and mines a wider mix of background audio to find settings that keep genuine wakes and reduce false triggers.
+- **openWakeWord keeps the strongest training attempt.** Retries start with lighter negative weighting, and the Trainer compares each attempt on the same validation clips before choosing which model to publish.
+- **More informative wake verifier results.** Verifier candidates are compared on the same reserved room audio. Results show how many genuine wakes and false wakes pass both the detector and verifier.
+- **Wake bundles keep matching models and settings together.** Publishing checks that the detector, calibration, and verifier match, so Results reflects the model in the bundle.
