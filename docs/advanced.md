@@ -249,7 +249,7 @@ The language picker lists Qwen3-TTS, Pocket TTS, and available Piper voices.
 - Pocket TTS 4.0.1 clones references for English, French, German, Italian, Portuguese, and Spanish. The English balanced mix uses the JIBO/SpeechOcean pool; other languages use accepted Qwen/Piper carriers.
 - OmniVoice and MOSS are retired from generation, including refill and recovery attempts. Their cached environments remain visible under data cleanup.
 - Qwen VoiceDesign creates fresh voice conditions; Qwen Base and Pocket clone reference speakers. Variations retain the source speaker identity and split. Pocket caches reference states by audio content and language.
-- Final balanced clips still pass acoustic, VAD, and Whisper phrase checks after pitch/tempo changes. Missing child quotas are refilled within the same age group.
+- Final balanced clips pass acoustic and voice-activity checks after pitch and tempo changes. Kaldi checks for repeated openings and full phrases in supported English clips. Missing child quotas are refilled within the same age group.
 
 Pocket runs on CPU with two threads by default (`MWW_POCKET_THREADS` overrides this); Qwen uses Apple MLX. Separate environments keep Pocket's NumPy/PyTorch packages away from TensorFlow training. Models download into the selected data folder on first use.
 
@@ -258,9 +258,9 @@ Pocket cloning requires access to [kyutai/pocket-tts](https://huggingface.co/kyu
 `Qwen + Pocket + Piper` retains all three providers. `Piper + Pocket · lightweight cloning` replaces `Modern only`: Pocket handles child/teen reference cloning, while Piper and Pocket contribute adult voices. It never installs, loads, or falls back to Qwen. Pocket cloning access is checked before generating a new corpus, and matching completed corpora are reused without loading the model. `Piper only` preserves the legacy adult-voice route. Legacy `modern` settings migrate to `piper_pocket`; their old Qwen/Pocket corpus is regenerated once for the changed provider mix. Languages formerly supplied only by OmniVoice/MOSS now require Piper; the picker reflects the available route. The provider-policy change invalidates old modern corpora and derived features while retaining reusable reference datasets and model downloads.
 
 Reference-audio QA uses eight CPU workers on Apple Silicon Macs with at least
-24 CPU cores, capped at 24 compute threads in total. Other CPUs use up to four
-workers as their core count allows; CUDA keeps one worker by default. Each worker
-has a separate VAD instance, with the same Whisper model, decoding options, and safety limits.
+24 CPU cores. Other CPUs use up to four workers as their core count allows.
+Each worker has a separate VAD instance. Kaldi checks supported English clips
+for repeats after acoustic filtering.
 `MWW_TTS_QA_WORKERS=1` restores serial checking. A running check keeps its original
 settings; later batches pick up an updated checker without restarting training.
 

@@ -38,10 +38,12 @@ def catalog_validator(repo):
     return module
 
 
-def package_suffixes(bundle):
-    if "wake_verifier" in read_json(bundle):
-        return (*SUFFIXES, ".verifier.json")
-    return SUFFIXES
+def package_suffixes(bundle, validator=None):
+    suffixes = (*SUFFIXES, ".verifier.json") if "wake_verifier" in read_json(bundle) else SUFFIXES
+    read_quality = getattr(validator, "read_training_quality", None)
+    if read_quality and read_quality(bundle):
+        suffixes = (*suffixes, ".quality.json")
+    return suffixes
 
 
 def train(workspace, phrase, safe_word):
@@ -111,7 +113,24 @@ def train(workspace, phrase, safe_word):
     server._run_training_background(safe_word, "en", **options)
     if server.STATE["training"]["exit_code"] != 0:
         raise RuntimeError("One or more selected models failed. Community publication was stopped.")
-    return workspace / "trained_wake_words"
+    trained = workspace / "trained_wake_words"
+    summary = server.STATE["training"].get("summary")
+    if isinstance(summary, dict) and summary.get("models"):
+        try:
+            # Workers can still publish against a catalog without the optional exporter.
+            export_quality = getattr(catalog_validator(Path.cwd()), "write_training_quality", None)
+            if export_quality:
+                from training_summary import build_training_summary
+
+                boundary = build_training_summary(
+                    data_dir=workspace, trained_dir=trained, safe_word=safe_word, phrase=phrase,
+                    selected_models=["boundary"], outcomes={"boundary": 0},
+                )
+                public_summary = {**summary, "models": [*summary["models"], *boundary["models"]]}
+                export_quality(trained / f"{safe_word}.wake-bundle.json", public_summary)
+        except Exception as error:
+            print(f"Community quality report unavailable: {error}", flush=True)
+    return trained
 
 
 def run():
@@ -177,8 +196,8 @@ def run():
             write_json(job / "job.json", row)
             workspace = prepare_workspace(data, root, issue)
             trained = train(workspace, phrase, safe_word)
-            # Publish the detectors and any verifier profile in the same commit.
-            suffixes = package_suffixes(trained / bundle.name)
+            # Publish matching models, verifier, and quality report together.
+            suffixes = package_suffixes(trained / bundle.name, validator)
             bundle.parent.mkdir(parents=True, exist_ok=True)
             for suffix in suffixes:
                 shutil.copy2(trained / f"{safe_word}{suffix}", bundle.parent / f"{safe_word}{suffix}")
@@ -193,10 +212,11 @@ def run():
             row["trained_here"] = all(hashlib.sha256((bundle.parent / f"{safe_word}{suffix}").read_bytes()).hexdigest() == digest
                                       for suffix, digest in row["trained_hashes"].items())
         row["status"] = "publishing"
+        row.pop("issue_closed", None)
         write_json(job / "job.json", row)
         event("publishing")
         command(sys.executable, str(repo / "scripts/generate_wake_word_manifest.py"))
-        files = [f"{CATALOG}/{safe_word}{suffix}" for suffix in package_suffixes(bundle)]
+        files = [f"{CATALOG}/{safe_word}{suffix}" for suffix in package_suffixes(bundle, validator)]
         command("git", "add", "--", *files, "wake_word_manifest.json")
         if command("git", "diff", "--cached", "--quiet", check=False).returncode:
             command("git", "commit", "-m", f"Add wake word: {safe_word}")
@@ -216,10 +236,12 @@ def run():
         event("published")
         base = f"https://raw.githubusercontent.com/{REPOSITORY}/main/{CATALOG}/{safe_word}"
         body = job / "comment.md"
+        format_quality = getattr(validator, "training_quality_markdown", None)
+        quality = format_quality(bundle) if format_quality else ""
         body.write_text(f"Wake word **{phrase}** is ready.\n\n"
                         f"- [Tater wake bundle]({base}.wake-bundle.json)\n"
                         f"- [ESPHome package]({base}.esphome.json)\n\n"
-                        "Includes MWW, OWW, NanoWakeWord CNN/GRU, and wake-boundary models.\n")
+                        "Includes MWW, OWW, NanoWakeWord CNN/GRU, and wake-boundary models.\n" + quality)
         # Avoid duplicate comments after a partially completed finalization.
         if not row.get("commented"):
             command("gh", "issue", "comment", str(issue), "--repo", REPOSITORY, "--body-file", str(body))
@@ -228,6 +250,8 @@ def run():
         command("gh", "issue", "edit", str(issue), "--repo", REPOSITORY,
                 "--add-label", "mww-added", "--remove-label", "mww-processing", "--remove-label", "mww-failed")
         command("gh", "issue", "close", str(issue), "--repo", REPOSITORY)
+        row["issue_closed"] = True
+        write_json(job / "job.json", row)
         return 0
     except Exception:
         # Keep training failures out of the continuous queue. Network/publish

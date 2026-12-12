@@ -211,7 +211,7 @@ PYTHON_BIN="${PYTHON_BIN:-/opt/homebrew/bin/python3.11}"
 # that working environment entirely app-managed. Standalone/headless CLI runs
 # do not have it, so give them a small isolated QA environment of their own.
 REFERENCE_QA_DEPENDENCIES=(
-  "faster-whisper>=1.0.0"
+  "piper-phonemize-cross==1.2.1"
   "silero-vad>=5.0.0"
   "numpy>=1.24.0"
 )
@@ -220,11 +220,10 @@ CLI_MANAGES_REFERENCE_QA=0
 reference_qa_dependencies_ready() {
   local qa_python="$1"
   "$qa_python" - <<'PY' >/dev/null 2>&1
-import ctranslate2
 import numpy
 import onnxruntime
 import torch
-from faster_whisper import WhisperModel
+from piper_phonemize import phonemize_espeak
 from silero_vad import load_silero_vad
 PY
 }
@@ -391,6 +390,7 @@ case "$PYVER" in
 esac
 
 # ── HARD FAIL: verify pinned versions (no silent drift) ──────────────────────
+"$PY" "$SOURCE_DIR/scripts_macos/prepare_tensorflow_metal.py"
 "$PY" - <<PY
 import sys
 import importlib.metadata as md
@@ -459,6 +459,7 @@ elif [[ "$TTS_MODE" == "hybrid" || "$TTS_MODE" == "piper_pocket" ]]; then
 fi
 
 # ── verify Metal GPU (optional) ───────────────────────────────────────────────
+"$PY" "$SOURCE_DIR/scripts_macos/prepare_tensorflow_metal.py"
 "$PY" - <<'PY'
 import tensorflow as tf
 devs = tf.config.list_logical_devices()
