@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -10,6 +11,49 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PocketPackagingTests(unittest.TestCase):
+    def test_pocket_repairs_only_the_tokenizer_and_reuses_it_offline(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            uname = root / "uname"
+            uname.write_text("#!/bin/sh\necho Darwin\n")
+            uname.chmod(0o755)
+            venv = root / "tts-envs/pocket"
+            binary = venv / "bin/python"
+            binary.parent.mkdir(parents=True)
+            (venv / ".stack-version").write_text("modern-tts-apple-v1:pocket-tts-4.0.1:torch-2.9.1:cpu")
+            (root / "tokenizers.py").write_text("class Tokenizer: pass")
+            binary.write_text(f"#!{sys.executable}\n" + r'''
+import os, sys
+from pathlib import Path
+root = Path(os.environ["PYTHONPATH"])
+if sys.argv[1:3] == ["-m", "pip"]:
+    with (root / "installs.log").open("a") as stream:
+        print(*sys.argv[2:], file=stream)
+    if os.environ.get("FAKE_PIP_FAILURE"):
+        raise SystemExit(1)
+    (root / "tokenizers.py").write_text("class Tokenizer: get_vocab_size = lambda self: 1")
+elif sys.argv[1] == "-c":
+    if "platform.machine" in sys.argv[2]:
+        print("arm64")
+    else:
+        exec(sys.argv[2])
+elif sys.argv[1] != "-":
+    raise SystemExit("Unexpected rebuild")
+''')
+            binary.chmod(0o755)
+            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", PYTHONPATH=str(root),
+                       MWW_TTS_PYTHON=str(binary))
+            command = ["/bin/bash", str(ROOT / "scripts_macos/setup_modern_tts_envs"),
+                       "--engine=pocket", f"--data-dir={root}"]
+            failed = subprocess.run(command, env={**env, "FAKE_PIP_FAILURE": "1"}, capture_output=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertTrue(binary.exists())
+            log = root / "installs.log"
+            log.write_text("")
+            for _ in range(2):
+                subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertEqual(log.read_text().splitlines(), ["pip install --no-deps --force-reinstall tokenizers==0.23.3"])
+
     @unittest.skipUnless(shutil.which("rsync"), "App updates require rsync")
     def test_native_source_updates_preserve_existing_private_login_files(self):
         launcher = (ROOT / "macos/WakeWordTrainer/Sources/WakeWordTrainer/main.swift").read_text()

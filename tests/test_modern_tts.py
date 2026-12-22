@@ -929,6 +929,8 @@ class ModernTtsTests(unittest.TestCase):
         self.assertIn("mlx-audio[tts]", setup_script)
         self.assertIn("torch==2.9.1", setup_script)
         self.assertIn("pocket-tts==4.0.1", setup_script)
+        self.assertIn("tokenizers==0.23.3", setup_script)
+        self.assertIn('"pocket-tts==4.0.1" "${POCKET_TOKENIZERS}"', setup_script)
         ui = (REPO_ROOT / "frontend" / "src" / "TrainerApp.vue").read_text(encoding="utf-8")
         store = (REPO_ROOT / "frontend" / "src" / "trainerStore.ts").read_text(encoding="utf-8")
         self.assertIn('v-model="trainer.ttsMode"', ui)
